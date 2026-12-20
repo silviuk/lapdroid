@@ -6,7 +6,7 @@ public class Protocol {
     public static final byte MAGIC_0 = (byte) 0xAA;
     public static final byte MAGIC_1 = (byte) 0x55;
 
-    public static final UUID SPP_UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB");
+    public static final UUID SPP_UUID = UUID.fromString("f84c8412-03b3-4f90-bd35-4f2dcdf01be1");
     public static final String SERVICE_NAME = "Lapdroid_Bridge";
 
     // Message Types
@@ -20,6 +20,22 @@ public class Protocol {
     public static final byte MSG_SYSTEM_ACTION = 0x30;
     public static final byte MSG_DEVICE_INFO   = 0x40;
     public static final byte MSG_STYLUS_INPUT  = 0x50;
+
+    public static final byte MSG_PC_ENABLED    = 0x51;
+    public static final byte MSG_PC_CHORD      = 0x52;
+    public static final byte MSG_PC_TEXT       = 0x53;
+
+    static byte[] packet(byte type, byte... data) {
+        if (data.length > 255) throw new IllegalArgumentException("Payload too large");
+        byte[] frame = new byte[data.length + 5];
+        frame[0] = MAGIC_0;
+        frame[1] = MAGIC_1;
+        frame[2] = type;
+        frame[3] = (byte) data.length;
+        System.arraycopy(data, 0, frame, 4, data.length);
+        frame[frame.length - 1] = calcChecksum(type, frame[3], data, 0, data.length);
+        return frame;
+    }
 
     // Stylus Actions
     public static final byte STYLUS_HOVER      = 0x00;

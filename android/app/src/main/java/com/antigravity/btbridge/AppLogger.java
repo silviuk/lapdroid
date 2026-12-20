@@ -24,7 +24,7 @@ public class AppLogger {
     private static final List<LogListener> sListeners = new ArrayList<>();
     private static final Handler sMainHandler = new Handler(Looper.getMainLooper());
     private static final SimpleDateFormat sDateFormat = new SimpleDateFormat("HH:mm:ss.SSS", Locale.US);
-    private static volatile boolean sLoggingEnabled = true;
+    private static volatile boolean sLoggingEnabled = false;
 
     public static void setLoggingEnabled(boolean enabled) {
         sLoggingEnabled = enabled;
@@ -37,28 +37,28 @@ public class AppLogger {
 
     public static synchronized void i(String tag, String msg) {
         log("INFO", tag, msg);
-        Log.i(tag, msg);
+        if (sLoggingEnabled) Log.i(tag, msg);
     }
 
     public static synchronized void d(String tag, String msg) {
         log("DEBUG", tag, msg);
-        Log.d(tag, msg);
+        if (sLoggingEnabled) Log.d(tag, msg);
     }
 
     public static synchronized void w(String tag, String msg) {
         log("WARN", tag, msg);
-        Log.w(tag, msg);
+        if (sLoggingEnabled) Log.w(tag, msg);
     }
 
     public static synchronized void e(String tag, String msg) {
         log("ERROR", tag, msg);
-        Log.e(tag, msg);
+        if (sLoggingEnabled) Log.e(tag, msg);
     }
 
     public static synchronized void e(String tag, String msg, Throwable tr) {
         String fullMsg = msg + "\n" + Log.getStackTraceString(tr);
         log("ERROR", tag, fullMsg);
-        Log.e(tag, msg, tr);
+        if (sLoggingEnabled) Log.e(tag, msg, tr);
     }
 
     private static synchronized void log(String level, String tag, String msg) {

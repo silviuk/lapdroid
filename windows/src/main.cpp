@@ -69,6 +69,11 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLi
     // Message loop
     MSG msg;
     while (GetMessageW(&msg, NULL, 0, 0)) {
+        if (msg.message == WM_KEYDOWN && msg.wParam == VK_F12) {
+            SendMessageW(mainWindow.GetHwnd(), WM_COMMAND, IDC_BTN_TOGGLE_CAPTURE, 0);
+            continue;
+        }
+        if (IsDialogMessageW(mainWindow.GetHwnd(), &msg)) continue;
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }

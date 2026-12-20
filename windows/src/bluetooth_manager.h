@@ -10,6 +10,8 @@
 #include <thread>
 #include <atomic>
 #include <mutex>
+#include <deque>
+#include <condition_variable>
 
 struct BluetoothDeviceInfo {
     std::wstring name;
@@ -56,8 +58,8 @@ public:
     void SetDataCallback(DataReceivedCallback cb) { m_dataCb = cb; }
     void SetPacketCallback(PacketCallback cb) { m_packetCb = cb; }
     ConnectionStatus GetStatus() const { return m_status; }
-    std::wstring GetStatusMessage() const { return m_statusMessage; }
-    std::wstring GetConnectedDeviceName() const { return m_connectedDeviceName; }
+    std::wstring GetStatusMessage() const { std::lock_guard<std::mutex> lock(m_stateMutex); return m_statusMessage; }
+    std::wstring GetConnectedDeviceName() const { std::lock_guard<std::mutex> lock(m_stateMutex); return m_connectedDeviceName; }
     bool IsConnected() const { return m_status == ConnectionStatus::Connected; }
 
 private:
@@ -66,8 +68,16 @@ private:
     void ConnectThreadProc(BTH_ADDR address);
     void ReceiveThreadProc();
 
-    SOCKET m_serverSocket;
-    SOCKET m_clientSocket;
+    bool m_initialized = false;
+    std::atomic<SOCKET> m_serverSocket;
+    std::atomic<SOCKET> m_clientSocket;
+    mutable std::mutex m_stateMutex;
+    std::thread m_sender;
+    std::condition_variable m_ready;
+    std::deque<std::vector<uint8_t>> m_queue;
+    void StartSender();
+    SOCKADDR_BTH m_local{};
+    CSADDR_INFO m_endpoint{};
     std::atomic<ConnectionStatus> m_status;
     std::wstring m_statusMessage;
     std::wstring m_connectedDeviceName;

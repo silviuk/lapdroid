@@ -2,10 +2,10 @@
 set -e
 
 BASE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SDK_BUILD_TOOLS="/opt/android-sdk/build-tools/android-13"
-ANDROID_JAR="/opt/android-sdk/platforms/android-13/android.jar"
-BIN_DIR="${BASE_DIR}/../bin"
-BUILD_DIR="${BASE_DIR}/build"
+SDK_BUILD_TOOLS="${BUILD_TOOLS:-/opt/android-sdk/build-tools/android-13}"
+ANDROID_JAR="${ANDROID_JAR:-/opt/android-sdk/platforms/android-13/android.jar}"
+BIN_DIR="${BIN_DIR:-${BASE_DIR}/../bin}"
+BUILD_DIR="${BUILD_DIR:-${BASE_DIR}/build}"
 
 mkdir -p "${BIN_DIR}" "${BUILD_DIR}/gen" "${BUILD_DIR}/compiled_res" "${BUILD_DIR}/obj"
 
@@ -18,21 +18,21 @@ echo "=== 2. Linking Resources and Generating R.java ==="
     --manifest "${BASE_DIR}/app/src/main/AndroidManifest.xml" \
     --min-sdk-version 26 \
     --target-sdk-version 34 \
-    --version-code 4 \
-    --version-name "0.3.0" \
+    --version-code 5 \
+    --version-name "0.4.0" \
     --java "${BUILD_DIR}/gen" \
     -o "${BUILD_DIR}/unaligned.apk" \
     "${BUILD_DIR}/compiled_res.zip"
 
 echo "=== 3. Compiling Java Source Files ==="
-javac -source 11 -target 11 \
+javac --release 11 \
     -cp "${ANDROID_JAR}:${BUILD_DIR}/gen" \
     -d "${BUILD_DIR}/obj" \
     $(find "${BUILD_DIR}/gen" "${BASE_DIR}/app/src/main/java" -name "*.java")
 
 echo "=== 4. Converting Bytecode to DEX with D8 ==="
 "${SDK_BUILD_TOOLS}/d8" \
-    --lib "${ANDROID_JAR}" \
+    --min-api 26 --lib "${ANDROID_JAR}" \
     --output "${BUILD_DIR}" \
     $(find "${BUILD_DIR}/obj" -name "*.class")
 
@@ -46,24 +46,19 @@ rm -f "${BIN_DIR}/Lapdroid-unsigned.apk" "${BIN_DIR}/Lapdroid.apk"
 "${SDK_BUILD_TOOLS}/zipalign" -v -p 4 "${BUILD_DIR}/unaligned.apk" "${BIN_DIR}/Lapdroid-unsigned.apk"
 
 echo "=== 7. Signing APK with apksigner (Formal Release Certificate) ==="
-KEYSTORE="${BUILD_DIR}/lapdroid-release.keystore"
-if [ ! -f "${KEYSTORE}" ]; then
-    keytool -genkeypair -v \
-        -keystore "${KEYSTORE}" \
-        -storepass lapdroidpass \
-        -alias lapdroidkey \
-        -keypass lapdroidpass \
-        -keyalg RSA \
-        -keysize 2048 \
-        -validity 10000 \
-        -dname "CN=Lapdroid, OU=Mobile, O=Lapdroid Open Source, L=Mountain View, ST=California, C=US"
+KEYSTORE="${LAPDROID_KEYSTORE:-${BUILD_DIR}/lapdroid-release.keystore}"
+if [[ ! -f "$KEYSTORE" ]]; then
+    echo "Missing signing key. Set LAPDROID_KEYSTORE and LAPDROID_STORE_PASS. Never generate a replacement silently." >&2
+    exit 1
 fi
+: "${LAPDROID_STORE_PASS:?Set LAPDROID_STORE_PASS for release signing}"
+export LAPDROID_KEY_PASS="${LAPDROID_KEY_PASS:-$LAPDROID_STORE_PASS}"
 
 "${SDK_BUILD_TOOLS}/apksigner" sign \
     --ks "${KEYSTORE}" \
-    --ks-pass pass:lapdroidpass \
+    --ks-pass env:LAPDROID_STORE_PASS \
     --ks-key-alias lapdroidkey \
-    --key-pass pass:lapdroidpass \
+    --key-pass env:LAPDROID_KEY_PASS \
     --v1-signing-enabled true \
     --v2-signing-enabled true \
     --v3-signing-enabled true \
@@ -87,8 +82,8 @@ mkdir -p "${AAB_DIR}/manifest" "${AAB_DIR}/dex" "${AAB_DIR}/res"
     --manifest "${BASE_DIR}/app/src/main/AndroidManifest.xml" \
     --min-sdk-version 26 \
     --target-sdk-version 34 \
-    --version-code 4 \
-    --version-name "0.3.0" \
+    --version-code 5 \
+    --version-name "0.4.0" \
     -o "${BUILD_DIR}/proto_res.apk" \
     "${BUILD_DIR}/compiled_res.zip"
 
@@ -106,8 +101,8 @@ if [ -f "/opt/bundletool/bundletool.jar" ]; then
         --modules="${BUILD_DIR}/base.zip" \
         --output="${BIN_DIR}/Lapdroid.aab"
     jarsigner -keystore "${KEYSTORE}" \
-        -storepass lapdroidpass \
-        -keypass lapdroidpass \
+        -storepass:env LAPDROID_STORE_PASS \
+        -keypass:env LAPDROID_KEY_PASS \
         "${BIN_DIR}/Lapdroid.aab" lapdroidkey
     echo "=== SUCCESS! Lapdroid AAB generated: ${BIN_DIR}/Lapdroid.aab ==="
     ls -lh "${BIN_DIR}/Lapdroid.aab"

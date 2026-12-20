@@ -3,6 +3,12 @@
 !include "x64.nsh"
 
 Name "Lapdroid"
+VIProductVersion "0.4.0.0"
+VIAddVersionKey "ProductName" "Lapdroid"
+VIAddVersionKey "FileDescription" "Lapdroid Setup"
+VIAddVersionKey "FileVersion" "0.4.0"
+VIAddVersionKey "ProductVersion" "0.4.0"
+VIAddVersionKey "LegalCopyright" "Copyright 2026 Silviu Vlasceanu"
 OutFile "../../bin/Lapdroid-Setup.exe"
 InstallDir "$PROGRAMFILES64\Lapdroid"
 InstallDirRegKey HKLM "Software\Lapdroid" "Install_Dir"
@@ -56,7 +62,7 @@ Section "Lapdroid (required)" SecCore
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Lapdroid" "UninstallString" '"$INSTDIR\uninstall.exe"'
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Lapdroid" "DisplayIcon" "$INSTDIR\app.ico"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Lapdroid" "Publisher" "Lapdroid Open Source"
-  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Lapdroid" "DisplayVersion" "0.2.0"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Lapdroid" "DisplayVersion" "0.4.0"
   WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Lapdroid" "NoModify" 1
   WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Lapdroid" "NoRepair" 1
 

@@ -32,7 +32,21 @@ bool StylusInjector::Initialize() {
     return false;
 }
 
+void StylusInjector::Release() {
+    if (m_mouseUp) {
+        INPUT release{};
+        release.type = INPUT_MOUSE;
+        release.mi.dwFlags = m_mouseUp;
+        SendInput(1, &release, sizeof(INPUT));
+        m_mouseUp = 0;
+    }
+    if (m_isContact && m_hPenDevice)
+        InjectPenInput(m_lastPixelX, m_lastPixelY, STYLUS_UP, 0, 0, 0, 0);
+    m_isContact = false;
+}
+
 void StylusInjector::Cleanup() {
+    Release();
     if (m_hPenDevice != NULL) {
         if (m_isContact) {
             POINTER_TYPE_INFO info;
@@ -69,6 +83,10 @@ void StylusInjector::ProcessStylusPacket(const StylusInputPayload& payload) {
     pixelX = std::max(0, std::min(pixelX, screenW - 1));
     pixelY = std::max(0, std::min(pixelY, screenH - 1));
 
+    if (m_mouseUp && payload.action == STYLUS_UP) {
+        FallbackMouseInput(pixelX, pixelY, STYLUS_UP, payload.flags);
+        return;
+    }
     m_lastPixelX = pixelX;
     m_lastPixelY = pixelY;
 
@@ -196,10 +214,13 @@ void StylusInjector::FallbackMouseInput(int pixelX, int pixelY, uint8_t action, 
     bool isRightBtn = ((flags & STYLUS_FLAG_BARREL) != 0) || ((flags & STYLUS_FLAG_ERASER) != 0);
 
     if (action == STYLUS_DOWN) {
+        if (m_mouseUp) return;
+        m_mouseUp = isRightBtn ? MOUSEEVENTF_RIGHTUP : MOUSEEVENTF_LEFTUP;
         input.mi.dwFlags |= isRightBtn ? MOUSEEVENTF_RIGHTDOWN : MOUSEEVENTF_LEFTDOWN;
         m_isContact = true;
     } else if (action == STYLUS_UP) {
-        input.mi.dwFlags |= isRightBtn ? MOUSEEVENTF_RIGHTUP : MOUSEEVENTF_LEFTUP;
+        input.mi.dwFlags |= m_mouseUp;
+        m_mouseUp = 0;
         m_isContact = false;
     }
 

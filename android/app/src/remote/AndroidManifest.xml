@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.antigravity.btbridge.remote" android:versionCode="2" android:versionName="0.4.0">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
+    <uses-feature android:name="android.hardware.bluetooth" android:required="true" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <application android:allowBackup="false" android:label="Lapdroid Remote"
+        android:icon="@mipmap/ic_launcher" android:theme="@style/AppTheme">
+        <activity android:name="com.antigravity.btbridge.RemoteActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+        <activity android:name="com.antigravity.btbridge.PcActivity"
+            android:windowSoftInputMode="adjustResize|stateAlwaysHidden" android:exported="false"/>
+        <activity android:name="com.antigravity.btbridge.DigitizerActivity"
+            android:screenOrientation="sensorLandscape" android:exported="false"
+            android:theme="@android:style/Theme.NoTitleBar.Fullscreen"/>
+    </application>
+</manifest>

@@ -32,6 +32,14 @@ public class DigitizerView extends View {
     private float mLastPressure = 0f;
     private int mLastTiltDeg = 0;
     private boolean mIsContact = false;
+    private int lastNormX, lastNormY;
+
+    void releaseContact() {
+        BluetoothBridgeService service = BluetoothBridgeService.getInstance();
+        if (mIsContact && service != null)
+            service.sendStylusEvent(Protocol.STYLUS_UP, (byte)0, lastNormX, lastNormY, 0, 0, 0);
+        mIsContact = false;
+    }
     private boolean mIsHover = false;
     private boolean mIsBarrel = false;
     private boolean mIsEraser = false;
@@ -252,6 +260,8 @@ public class DigitizerView extends View {
             flags |= Protocol.STYLUS_FLAG_ERASER;
         }
 
+        lastNormX = normX;
+        lastNormY = normY;
         // Send to remote Windows PC
         BluetoothBridgeService service = BluetoothBridgeService.getInstance();
         if (service != null && service.isConnected()) {

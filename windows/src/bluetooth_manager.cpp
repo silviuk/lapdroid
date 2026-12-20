@@ -5,10 +5,23 @@
 #include <iomanip>
 #include <iostream>
 
-// Standard SPP UUID {00001101-0000-1000-8000-00805F9B34FB}
+// Only advertise and resolve Lapdroid, never an unrelated serial device.
 static const GUID BT_SerialPortServiceClass_UUID = {
-    0x00001101, 0x0000, 0x1000, { 0x80, 0x00, 0x00, 0x80, 0x5F, 0x9B, 0x34, 0xFB }
+    0xf84c8412, 0x03b3, 0x4f90, {0xbd,0x35,0x4f,0x2d,0xcd,0xf0,0x1b,0xe1}
 };
+
+static SOCKET SecureSocket() {
+    SOCKET s = socket(AF_BTH, SOCK_STREAM, BTHPROTO_RFCOMM);
+    if (s == INVALID_SOCKET) return s;
+    ULONG required = TRUE;
+    for (int option : {int(SO_BTH_AUTHENTICATE), int(SO_BTH_ENCRYPT)}) {
+        if (setsockopt(s, SOL_RFCOMM, option, reinterpret_cast<char*>(&required), sizeof(required))) {
+            closesocket(s);
+            return INVALID_SOCKET;
+        }
+    }
+    return s;
+}
 
 std::wstring FormatBthAddress(BTH_ADDR address) {
     std::wstringstream ss;
@@ -57,18 +70,24 @@ bool BluetoothManager::Initialize() {
         SetStatus(ConnectionStatus::Error, L"WSAStartup failed");
         return false;
     }
+    m_initialized = true;
     LOG_INFO(L"Bluetooth", L"Winsock 2.2 Bluetooth subsystem initialized");
     return true;
 }
 
 void BluetoothManager::Cleanup() {
+    if (!m_initialized) return;
     Disconnect();
     WSACleanup();
+    m_initialized = false;
 }
 
 void BluetoothManager::SetStatus(ConnectionStatus status, const std::wstring& msg) {
-    m_status = status;
-    m_statusMessage = msg;
+    {
+        std::lock_guard<std::mutex> lock(m_stateMutex);
+        m_statusMessage = msg;
+        m_status = status;
+    }
     if (m_statusCb) {
         m_statusCb(status, msg);
     }
@@ -96,6 +115,7 @@ std::vector<BluetoothDeviceInfo> BluetoothManager::GetPairedDevices() {
     HBLUETOOTH_DEVICE_FIND hFind = BluetoothFindFirstDevice(&searchParams, &deviceInfo);
     if (hFind != NULL) {
         do {
+            if (!deviceInfo.fAuthenticated) continue;
             BluetoothDeviceInfo info;
             info.name = deviceInfo.szName;
             info.address = deviceInfo.Address.ullLong;
@@ -121,7 +141,7 @@ bool BluetoothManager::StartServer(ULONG port) {
     Disconnect();
 
     LOG_INFO(L"Bluetooth", L"Creating RFCOMM server socket...");
-    m_serverSocket = socket(AF_BTH, SOCK_STREAM, BTHPROTO_RFCOMM);
+    m_serverSocket = SecureSocket();
     if (m_serverSocket == INVALID_SOCKET) {
         int err = WSAGetLastError();
         LOG_ERROR(L"Bluetooth", L"Failed to create RFCOMM socket: " + FormatWsaError(err));
@@ -129,13 +149,13 @@ bool BluetoothManager::StartServer(ULONG port) {
         return false;
     }
 
-    SOCKADDR_BTH sa;
+    auto& sa = m_local;
     ZeroMemory(&sa, sizeof(sa));
     sa.addressFamily = AF_BTH;
     sa.btAddr = 0; // Local radio
     sa.port = (port == 0) ? BT_PORT_ANY : port;
 
-    if (bind(m_serverSocket, (SOCKADDR*)&sa, sizeof(sa)) == SOCKET_ERROR) {
+    if (::bind(m_serverSocket, (SOCKADDR*)&sa, sizeof(sa)) == SOCKET_ERROR) {
         int err = WSAGetLastError();
         LOG_ERROR(L"Bluetooth", L"Failed to bind RFCOMM socket: " + FormatWsaError(err));
         closesocket(m_serverSocket);
@@ -174,7 +194,7 @@ bool BluetoothManager::StartServer(ULONG port) {
     m_serviceRecord.lpServiceClassId = (LPGUID)&BT_SerialPortServiceClass_UUID;
     m_serviceRecord.dwNumberOfCsAddrs = 1;
 
-    CSADDR_INFO csAddr;
+    auto& csAddr = m_endpoint;
     ZeroMemory(&csAddr, sizeof(csAddr));
     csAddr.LocalAddr.lpSockaddr = (LPSOCKADDR)&sa;
     csAddr.LocalAddr.iSockaddrLength = sizeof(sa);
@@ -185,7 +205,10 @@ bool BluetoothManager::StartServer(ULONG port) {
 
     if (WSASetServiceW(&m_serviceRecord, RNRSERVICE_REGISTER, 0) == SOCKET_ERROR) {
         int err = WSAGetLastError();
-        LOG_WARN(L"Bluetooth", L"WSASetService SDP registration warning (err " + std::to_wstring(err) + L")");
+        closesocket(m_serverSocket);
+        m_serverSocket = INVALID_SOCKET;
+        SetStatus(ConnectionStatus::Error, L"Bluetooth registration failed: " + FormatWsaError(err));
+        return false;
     } else {
         m_serviceRegistered = true;
         LOG_INFO(L"Bluetooth", L"SDP service record 'Lapdroid_Bridge' published successfully");
@@ -213,8 +236,11 @@ void BluetoothManager::ServerThreadProc() {
         return;
     }
 
+    if (!m_running) { closesocket(clientSock); return; }
     m_clientSocket = clientSock;
-    m_connectedDeviceName = FormatBthAddress(clientAddr.btAddr);
+    StartSender();
+    { std::lock_guard<std::mutex> lock(m_stateMutex);
+      m_connectedDeviceName = FormatBthAddress(clientAddr.btAddr); }
 
     LOG_INFO(L"Bluetooth", L"Incoming client connection accepted from " + m_connectedDeviceName);
     std::wstring msg = L"Connected to " + m_connectedDeviceName;
@@ -247,7 +273,7 @@ void BluetoothManager::ConnectThreadProc(BTH_ADDR address) {
 
     // Strategy 1: Connect via SDP SPP UUID (port = 0 / BT_PORT_ANY)
     LOG_INFO(L"Bluetooth", L"[ConnectThread] Strategy 1: Attempting SDP SPP UUID resolution...");
-    sock = socket(AF_BTH, SOCK_STREAM, BTHPROTO_RFCOMM);
+    sock = SecureSocket();
     if (sock != INVALID_SOCKET) {
         SOCKADDR_BTH sa;
         ZeroMemory(&sa, sizeof(sa));
@@ -267,33 +293,6 @@ void BluetoothManager::ConnectThreadProc(BTH_ADDR address) {
         }
     }
 
-    // Strategy 2: Direct RFCOMM Channel fallback (channels 1 through 4)
-    if (!connected && m_running) {
-        LOG_INFO(L"Bluetooth", L"[ConnectThread] Strategy 2: Attempting direct RFCOMM channels (1-4)...");
-        for (ULONG ch = 1; ch <= 4 && m_running && !connected; ++ch) {
-            sock = socket(AF_BTH, SOCK_STREAM, BTHPROTO_RFCOMM);
-            if (sock == INVALID_SOCKET) break;
-
-            SOCKADDR_BTH sa;
-            ZeroMemory(&sa, sizeof(sa));
-            sa.addressFamily = AF_BTH;
-            sa.btAddr = address;
-            sa.port = ch;
-
-            LOG_INFO(L"Bluetooth", L"[ConnectThread] Trying direct RFCOMM channel " + std::to_wstring(ch) + L"...");
-            if (connect(sock, (SOCKADDR*)&sa, sizeof(sa)) == 0) {
-                connected = true;
-                LOG_INFO(L"Bluetooth", L"[ConnectThread] Connected on direct RFCOMM channel " + std::to_wstring(ch) + L"!");
-                break;
-            } else {
-                int err = WSAGetLastError();
-                LOG_DEBUG(L"Bluetooth", L"[ConnectThread] Channel " + std::to_wstring(ch) + L" failed: " + FormatWsaError(err));
-                closesocket(sock);
-                sock = INVALID_SOCKET;
-            }
-        }
-    }
-
     if (!m_running) {
         if (sock != INVALID_SOCKET) closesocket(sock);
         LOG_INFO(L"Bluetooth", L"[ConnectThread] Connection cancelled by user");
@@ -302,7 +301,8 @@ void BluetoothManager::ConnectThreadProc(BTH_ADDR address) {
 
     if (connected && sock != INVALID_SOCKET) {
         m_clientSocket = sock;
-        m_connectedDeviceName = addrStr;
+        StartSender();
+        { std::lock_guard<std::mutex> lock(m_stateMutex); m_connectedDeviceName = addrStr; }
         SetStatus(ConnectionStatus::Connected, L"Connected to " + m_connectedDeviceName);
         LOG_INFO(L"Bluetooth", L"Link established with Android phone. Ready for input capture (F12).");
         m_receiveThread = std::thread(&BluetoothManager::ReceiveThreadProc, this);
@@ -367,7 +367,8 @@ void BluetoothManager::ReceiveThreadProc() {
         }
     }
 
-    if (m_running) {
+    if (m_running.exchange(false)) {
+        { std::lock_guard<std::mutex> lock(m_sendMutex); m_ready.notify_all(); }
         SetStatus(ConnectionStatus::Disconnected, L"Connection lost");
     }
 }
@@ -381,11 +382,8 @@ void BluetoothManager::Disconnect() {
         LOG_INFO(L"Bluetooth", L"SDP service record unregistered");
     }
 
-    if (m_clientSocket != INVALID_SOCKET) {
-        shutdown(m_clientSocket, SD_BOTH);
-        closesocket(m_clientSocket);
-        m_clientSocket = INVALID_SOCKET;
-    }
+    { std::lock_guard<std::mutex> lock(m_sendMutex); m_ready.notify_all(); }
+    if (m_clientSocket != INVALID_SOCKET) shutdown(m_clientSocket, SD_BOTH);
 
     if (m_serverSocket != INVALID_SOCKET) {
         closesocket(m_serverSocket);
@@ -398,10 +396,15 @@ void BluetoothManager::Disconnect() {
     if (m_serverThread.joinable()) {
         m_serverThread.join();
     }
+    if (m_clientSocket != INVALID_SOCKET) shutdown(m_clientSocket, SD_BOTH);
+    if (m_sender.joinable()) m_sender.join();
     if (m_receiveThread.joinable()) {
         m_receiveThread.join();
     }
 
+    SOCKET old = m_clientSocket.exchange(INVALID_SOCKET);
+    if (old != INVALID_SOCKET) closesocket(old);
+    { std::lock_guard<std::mutex> lock(m_sendMutex); m_queue.clear(); }
     SetStatus(ConnectionStatus::Disconnected, L"Disconnected");
     LOG_INFO(L"Bluetooth", L"BluetoothManager disconnected and cleaned up");
 }
@@ -434,6 +437,33 @@ bool BluetoothManager::SendRaw(const uint8_t* data, size_t length) {
     }
 
     std::lock_guard<std::mutex> lock(m_sendMutex);
-    int sent = send(m_clientSocket, (const char*)data, (int)length, 0);
-    return (sent == (int)length);
+    if (!m_running || !IsConnected()) return false;
+    // Keep Bluetooth writes out of low-level keyboard and mouse hooks.
+    if (m_queue.size() >= 256) {
+        shutdown(m_clientSocket, SD_BOTH);
+        return false;
+    }
+    m_queue.emplace_back(data, data + length);
+    m_ready.notify_one();
+    return true;
+}
+
+void BluetoothManager::StartSender() {
+    m_sender = std::thread([this] {
+        while (m_running) {
+            std::unique_lock<std::mutex> lock(m_sendMutex);
+            m_ready.wait(lock, [this] { return !m_running || !m_queue.empty(); });
+            if (!m_running) return;
+            auto packet = std::move(m_queue.front());
+            m_queue.pop_front();
+            lock.unlock();
+            size_t offset = 0;
+            while (offset < packet.size()) {
+                int n = send(m_clientSocket, (const char*)packet.data() + offset,
+                             (int)(packet.size() - offset), 0);
+                if (n <= 0) { shutdown(m_clientSocket, SD_BOTH); return; }
+                offset += n;
+            }
+        }
+    });
 }

@@ -35,14 +35,63 @@ public class BluetoothBridgeService extends Service {
 
     private BluetoothAdapter mBluetoothAdapter;
     private AcceptThread mAcceptThread;
-    private ConnectedThread mConnectedThread;
+    private volatile ConnectedThread mConnectedThread;
     private CursorOverlayView mCursorOverlay;
 
-    private boolean mIsConnected = false;
+    private volatile boolean mIsConnected = false;
     private boolean mIsRunning = false;
     private String mConnectedDeviceName = null;
-    private boolean mIsServerMode = true;
-    private StatusListener mStatusListener;
+    private boolean mIsServerMode;
+    boolean connecting() { return pendingConnection; }
+    private volatile boolean pendingConnection;
+    private volatile String statusText = "Ready";
+    private BluetoothSocket pending;
+    private int attempt;
+
+    boolean phoneAllowed() {
+        ConnectedThread ct = mConnectedThread;
+        return mIsConnected && ct != null && ct.access.is(InputAccess.PHONE);
+    }
+
+    boolean tabletAllowed() {
+        ConnectedThread ct = mConnectedThread;
+        return mIsConnected && ct != null && ct.access.is(InputAccess.TABLET);
+    }
+
+    void allowPhone(boolean allow) {
+        ConnectedThread ct = mConnectedThread;
+        if (!mIsConnected || ct == null) return;
+        if (!ct.access.confirmPhone(allow)) return;
+        ct.enqueue(Protocol.packet(Protocol.MSG_DEVICE_INFO, (byte)(allow ? 1 : 0)));
+        if (allow && mCursorOverlay != null) mCursorOverlay.show();
+        publish();
+    }
+
+    private final java.util.Set<Runnable> observers = new java.util.HashSet<>();
+
+    void observe(Runnable listener) { observers.add(listener); }
+    void removeObserver(Runnable listener) { observers.remove(listener); }
+
+    private void publish() {
+        mMainHandler.post(() -> {
+            if (mIsExiting) return;
+            if (!phoneAllowed() && mCursorOverlay != null) mCursorOverlay.hide();
+            String label = phoneAllowed() ? statusText + " · Phone control allowed" : statusText;
+            if (mStatusListener != null) mStatusListener.onStatusChanged(label, mIsConnected);
+            updateNotification(label);
+            for (Runnable listener : observers) listener.run();
+        });
+    }
+
+    private void cancelAttempt() {
+        pendingConnection = false;
+        attempt++;
+        if (pending != null) {
+            try { pending.close(); } catch (Exception ignored) {}
+            pending = null;
+        }
+    }
+    private volatile StatusListener mStatusListener;
     private volatile boolean mIsExiting = false;
 
     private static volatile BluetoothBridgeService sInstance;
@@ -63,11 +112,23 @@ public class BluetoothBridgeService extends Service {
         return mConnectedDeviceName;
     }
 
+    // Bind queued input to one grant on one socket, even across rapid reconnects.
+    interface PcSession {
+        boolean send(byte[] packet);
+    }
+
+    PcSession pcSession() {
+        ConnectedThread thread = mConnectedThread;
+        return mIsConnected && thread != null ? thread.session : null;
+    }
+
     public boolean sendStylusEvent(byte action, byte flags, int normX, int normY, int pressure, int tiltX, int tiltY) {
         ConnectedThread ct = mConnectedThread;
-        if (ct != null && mIsConnected) {
+        if (ct == null || !mIsConnected) return false;
+        int epoch = ct.access.generation();
+        if (ct.access.is(InputAccess.TABLET)) {
             byte[] packet = Protocol.createStylusPacket(action, flags, normX, normY, pressure, tiltX, tiltY);
-            return ct.write(packet);
+            return ct.enqueue(packet, epoch);
         }
         return false;
     }
@@ -77,7 +138,9 @@ public class BluetoothBridgeService extends Service {
     }
 
     public void setServerMode(boolean serverMode) {
-        this.mIsServerMode = serverMode;
+        if (mIsServerMode == serverMode || mIsConnected) return;
+        mIsServerMode = serverMode;
+        restartBridge();
     }
 
     public interface StatusListener {
@@ -100,7 +163,7 @@ public class BluetoothBridgeService extends Service {
 
         mIsRunning = true;
         try {
-            Notification notification = buildNotification("Listening for Windows PC...");
+            Notification notification = buildNotification("Ready to connect");
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
             } else {
@@ -111,9 +174,8 @@ public class BluetoothBridgeService extends Service {
         }
 
         mCursorOverlay = new CursorOverlayView(this);
-        mCursorOverlay.show();
-
-        startServer();
+        mIsServerMode = getSharedPreferences("link", MODE_PRIVATE).getBoolean("server", false);
+        resumeBridge();
     }
 
     public static final String ACTION_START = "com.antigravity.btbridge.ACTION_START";
@@ -148,6 +210,7 @@ public class BluetoothBridgeService extends Service {
     }
 
     public synchronized void disconnect() {
+        cancelAttempt();
         if (mConnectedThread != null) {
             mConnectedThread.cancel();
             mConnectedThread = null;
@@ -178,7 +241,7 @@ public class BluetoothBridgeService extends Service {
         if (mIsServerMode) {
             startServer();
         } else {
-            notifyStatus("Ready to connect (Client mode)", false);
+            notifyStatus("Ready to connect", false);
         }
     }
 
@@ -191,6 +254,7 @@ public class BluetoothBridgeService extends Service {
     public synchronized void exitApplication() {
         if (mIsExiting) return;
         mIsExiting = true;
+        cancelAttempt();
         AppLogger.i("BT-Bridge", "Exiting application completely");
 
         mMainHandler.removeCallbacksAndMessages(null);
@@ -227,15 +291,10 @@ public class BluetoothBridgeService extends Service {
         stopSelf();
 
         try {
-            sendBroadcast(new Intent(ACTION_EXIT_APP));
+            sendBroadcast(new Intent(ACTION_EXIT_APP).setPackage(getPackageName()));
         } catch (Exception ignored) {}
 
-        mMainHandler.postDelayed(() -> {
-            try {
-                android.os.Process.killProcess(android.os.Process.myPid());
-                System.exit(0);
-            } catch (Exception ignored) {}
-        }, 300);
+
     }
 
     public synchronized void stopServiceInternal() {
@@ -247,25 +306,26 @@ public class BluetoothBridgeService extends Service {
         return mBinder;
     }
 
+    Object connectionToken() { return mConnectedThread; }
+
+    void removeListener(StatusListener listener) {
+        if (mStatusListener == listener) mStatusListener = null;
+    }
+
     public void setStatusListener(StatusListener listener) {
         mStatusListener = listener;
-        notifyStatus(mIsConnected ? "Connected to Windows PC" : "Listening for Windows PC...", mIsConnected);
+        if (listener != null) publish();
     }
 
     private void notifyStatus(String status, boolean connected) {
         if (mIsExiting) return;
+        statusText = status;
         mIsConnected = connected;
-        AppLogger.i("BT-Bridge", "Status -> " + status + " (connected=" + connected + ")");
-        mMainHandler.post(() -> {
-            if (mIsExiting) return;
-            if (mStatusListener != null) {
-                mStatusListener.onStatusChanged(status, connected);
-            }
-            updateNotification(status);
-        });
+        publish();
     }
 
     public synchronized void startServer() {
+        cancelAttempt();
         mIsRunning = true;
         if (mConnectedThread != null) {
             mConnectedThread.cancel();
@@ -294,6 +354,10 @@ public class BluetoothBridgeService extends Service {
         try {
             AppLogger.i("BT-Bridge", "Starting RFCOMM server listening on " + Protocol.SERVICE_NAME + " (UUID: " + Protocol.SPP_UUID + ")");
             mAcceptThread = new AcceptThread();
+            if (mAcceptThread.mmServerSocket == null) {
+                notifyStatus("Could not listen. Check Bluetooth and retry.", false);
+                return;
+            }
             mAcceptThread.start();
             notifyStatus("Listening for Windows PC...", false);
         } catch (Exception e) {
@@ -301,10 +365,6 @@ public class BluetoothBridgeService extends Service {
             notifyStatus("Bluetooth error: " + e.getMessage(), false);
         }
 
-        // Refresh overlay view
-        if (mCursorOverlay != null) {
-            mCursorOverlay.show();
-        }
     }
 
     public synchronized void connectToDevice(BluetoothDevice device) {
@@ -323,6 +383,8 @@ public class BluetoothBridgeService extends Service {
             mAcceptThread = null;
         }
 
+        cancelAttempt();
+        int id = attempt;
         String devName = "Device";
         String devAddr = device.getAddress();
         try {
@@ -332,47 +394,32 @@ public class BluetoothBridgeService extends Service {
 
         final String finalDevName = devName;
         AppLogger.i("BT-Bridge", "Connecting to remote PC: " + finalDevName + " [" + devAddr + "]");
+        pendingConnection = true;
         notifyStatus("Connecting to " + finalDevName + "...", false);
 
         new Thread(() -> {
             BluetoothSocket socket = null;
-            boolean connected = false;
-
-            // Strategy 1: Standard SPP UUID
             try {
-                AppLogger.i("BT-Bridge", "Attempting SPP UUID connection to " + devAddr + " (UUID: " + Protocol.SPP_UUID + ")");
                 socket = device.createRfcommSocketToServiceRecord(Protocol.SPP_UUID);
-                socket.connect();
-                connected = true;
-                AppLogger.i("BT-Bridge", "Connected via standard SPP UUID successfully!");
-            } catch (Exception e1) {
-                AppLogger.w("BT-Bridge", "SPP UUID connection failed: " + e1.getMessage() + ", trying RFCOMM channel 1 fallback...");
-                try {
-                    if (socket != null) socket.close();
-                } catch (Exception ignored) {}
-
-                // Strategy 2: Direct RFCOMM Channel 1 via reflection (widely used for PC SPP)
-                try {
-                    java.lang.reflect.Method m = device.getClass().getMethod("createRfcommSocket", new Class[]{int.class});
-                    socket = (BluetoothSocket) m.invoke(device, 1);
-                    if (socket != null) {
-                        socket.connect();
-                        connected = true;
-                        AppLogger.i("BT-Bridge", "Connected via RFCOMM channel 1 fallback successfully!");
-                    }
-                } catch (Exception e2) {
-                    AppLogger.e("BT-Bridge", "Fallback channel 1 also failed: " + e2.getMessage());
-                    try {
-                        if (socket != null) socket.close();
-                    } catch (Exception ignored) {}
+                synchronized (this) {
+                    if (attempt != id) { socket.close(); return; }
+                    pending = socket;
                 }
-            }
-
-            if (connected && socket != null) {
-                manageConnectedSocket(socket);
-            } else {
-                AppLogger.e("BT-Bridge", "Connection failed completely to " + finalDevName);
-                notifyStatus("Connection failed to " + finalDevName, false);
+                socket.connect();
+                synchronized (this) {
+                    if (attempt != id) { socket.close(); return; }
+                    pendingConnection = false;
+                    pending = null;
+                    manageConnectedSocket(socket);
+                }
+            } catch (Exception e) {
+                try { if (socket != null) socket.close(); } catch (Exception ignored) {}
+                synchronized (this) {
+                    if (attempt != id) return;
+                    pending = null;
+                    pendingConnection = false;
+                    notifyStatus("Could not connect. Choose Connect in Windows first.", false);
+                }
             }
         }).start();
     }
@@ -383,7 +430,6 @@ public class BluetoothBridgeService extends Service {
         }
         AppLogger.i("BT-Bridge", "Managing active socket connection, starting ConnectedThread");
         mConnectedThread = new ConnectedThread(socket);
-        mConnectedThread.start();
         mIsRunning = true;
 
         String pcName = "Windows PC";
@@ -392,7 +438,7 @@ public class BluetoothBridgeService extends Service {
             try {
                 String n = dev.getName();
                 if (n != null && !n.trim().isEmpty()) {
-                    pcName = n.trim();
+                    pcName = n.trim() + " (" + dev.getAddress() + ")";
                 } else {
                     pcName = dev.getAddress();
                 }
@@ -400,6 +446,7 @@ public class BluetoothBridgeService extends Service {
         }
         mConnectedDeviceName = pcName;
         notifyStatus("Connected to " + mConnectedDeviceName, true);
+        mConnectedThread.start();
     }
 
     private class AcceptThread extends Thread {
@@ -432,6 +479,10 @@ public class BluetoothBridgeService extends Service {
                 if (socket != null) {
                     AppLogger.i("BT-Bridge", "Accepted incoming Bluetooth client connection from " + socket.getRemoteDevice().getAddress());
                     synchronized (BluetoothBridgeService.this) {
+                        if (this != mAcceptThread || !mIsRunning) {
+                            try { socket.close(); } catch (Exception ignored) {}
+                            return;
+                        }
                         manageConnectedSocket(socket);
                     }
                     try {
@@ -453,6 +504,59 @@ public class BluetoothBridgeService extends Service {
 
     private class ConnectedThread extends Thread {
         private final BluetoothSocket mmSocket;
+        private volatile PcSession session;
+        final InputAccess access = new InputAccess();
+        private final class Outbound {
+            final int epoch;
+            final byte[] packet;
+            Outbound(byte[] packet, int epoch) { this.packet = packet; this.epoch = epoch; }
+        }
+        private final java.util.concurrent.ArrayBlockingQueue<Outbound> queue =
+                new java.util.concurrent.ArrayBlockingQueue<>(256);
+        private final Thread writer = new Thread(this::drain, "Lapdroid output");
+        private void drain() {
+            try {
+                while (mmRunning) {
+                    Outbound next = queue.take();
+                    if (next.epoch == -1 || next.epoch == access.generation())
+                        mmOutStream.write(next.packet);
+                }
+            } catch (Exception e) {
+                try { mmSocket.close(); } catch (Exception ignored) {}
+            }
+        }
+
+        boolean enqueue(byte[] packet) { return enqueue(packet, -1); }
+
+        boolean enqueue(byte[] packet, int epoch) {
+            if (!mmRunning) return false;
+            if (queue.offer(new Outbound(packet, epoch))) return true;
+            // Do not silently drop key-up or pen-up events on a stalled link.
+            try { mmSocket.close(); } catch (Exception ignored) {}
+            return false;
+        }
+
+        private void receive(byte type, byte[] bytes, int start, int count) {
+            if (!mmRunning || this != mConnectedThread) return;
+            if (type == Protocol.MSG_PING && count == 8) {
+                byte[] reply = java.util.Arrays.copyOfRange(bytes, start, start + 9);
+                reply[8] = (byte)getSystemService(android.os.BatteryManager.class)
+                        .getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY);
+                enqueue(Protocol.packet(Protocol.MSG_PONG, reply));
+            } else if (type == Protocol.MSG_PC_ENABLED && count == 1) {
+                if (access.fromWindows(bytes[start]))
+                    enqueue(Protocol.packet(Protocol.MSG_DEVICE_INFO, (byte)0));
+                int epoch = access.generation();
+                session = access.is(InputAccess.PC) ? new PcSession() {
+                    public boolean send(byte[] packet) {
+                        return this == pcSession() && enqueue(packet, epoch);
+                    }
+                } : null;
+                publish();
+            } else if (access.is(InputAccess.PHONE)) {
+                handlePacket(type, bytes, start, count);
+            }
+        }
         private final InputStream mmInStream;
         private final OutputStream mmOutStream;
         private volatile boolean mmRunning = true;
@@ -471,6 +575,7 @@ public class BluetoothBridgeService extends Service {
 
         @Override
         public void run() {
+            writer.start();
             byte[] buffer = new byte[1024];
             int bufferLen = 0;
 
@@ -501,7 +606,7 @@ public class BluetoothBridgeService extends Service {
                         byte calculated = Protocol.calcChecksum(type, (byte) payloadLen, buffer, offset + 4, payloadLen);
 
                         if (checksum == calculated) {
-                            handlePacket(type, buffer, offset + 4, payloadLen);
+                            receive(type, buffer, offset + 4, payloadLen);
                         }
 
                         offset += totalPacketLen;
@@ -518,26 +623,19 @@ public class BluetoothBridgeService extends Service {
                 }
             }
 
-            if (mmRunning) {
+            synchronized (BluetoothBridgeService.this) {
+                cancel();
+                if (mConnectedThread != this) return;
+                mConnectedThread = null;
                 notifyStatus("Windows PC disconnected", false);
-                if (mIsServerMode) {
-                    startServer();
-                }
+                if (mIsServerMode && mIsRunning) startServer();
             }
         }
 
-        public synchronized boolean write(byte[] bytes) {
-            if (mmOutStream == null || !mmRunning) return false;
-            try {
-                mmOutStream.write(bytes);
-                return true;
-            } catch (Exception e) {
-                return false;
-            }
-        }
 
         public void cancel() {
             mmRunning = false;
+            writer.interrupt();
             try {
                 mmSocket.close();
             } catch (Exception ignored) {}
@@ -791,7 +889,7 @@ public class BluetoothBridgeService extends Service {
                         // 7. Direct Input IME Check (for text typing, chatting, Termux, etc.)
                         LapdroidInputMethodService ime = LapdroidInputMethodService.getInstance();
                         if (ime != null && ime.forwardKey(androidKc, unicodeChar, modifiers)) {
-                            AppLogger.d("BT-Bridge", "Key forwarded directly via Lapdroid IME: kc=" + androidKc);
+                            // Never record individual keystrokes.
                             return;
                         }
 
@@ -804,7 +902,10 @@ public class BluetoothBridgeService extends Service {
                             final int finalKc = androidKc;
                             final char finalCh = unicodeChar;
                             final byte finalMod = modifiers;
-                            mMainHandler.post(() -> mStatusListener.onKeyInputReceived(finalKc, finalCh, finalMod));
+                            mMainHandler.post(() -> {
+                                if (mStatusListener != null && phoneAllowed())
+                                    mStatusListener.onKeyInputReceived(finalKc, finalCh, finalMod);
+                            });
                         }
                     }
                 }
@@ -873,7 +974,7 @@ public class BluetoothBridgeService extends Service {
         if (mIsConnected && mConnectedDeviceName != null && !mConnectedDeviceName.isEmpty()) {
             title = "Connected to " + mConnectedDeviceName;
         } else if (mIsRunning) {
-            title = "Lapdroid (Listening for PC)";
+            title = mIsServerMode ? "Lapdroid · Listening for PC" : "Lapdroid · Bluetooth";
         } else {
             title = "Lapdroid (Stopped)";
         }
@@ -913,8 +1014,12 @@ public class BluetoothBridgeService extends Service {
     @Override
     public void onDestroy() {
         mIsExiting = true;
+        cancelAttempt();
         mMainHandler.removeCallbacksAndMessages(null);
+        mIsConnected = false;
         if (sInstance == this) sInstance = null;
+        for (Runnable listener : observers) listener.run();
+        observers.clear();
         if (mAcceptThread != null) mAcceptThread.cancel();
         if (mConnectedThread != null) mConnectedThread.cancel();
         if (mCursorOverlay != null) mCursorOverlay.hide();

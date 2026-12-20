@@ -48,9 +48,9 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Keyboard, mouse &amp; stylus cross-device bridge"
+                android:text="Bluetooth keyboard, mouse and pen"
                 android:textColor="@color/m3_on_surface_variant"
-                android:textSize="11sp" />
+                android:textSize="13sp" />
         </LinearLayout>
     </LinearLayout>
 
@@ -69,12 +69,12 @@
             android:id="@+id/btn_tab_controls"
             style="?android:attr/borderlessButtonStyle"
             android:layout_width="0dp"
-            android:layout_height="34dp"
+            android:layout_height="48dp"
             android:layout_weight="1"
             android:background="@drawable/m3_pill_active"
-            android:text="Controls"
+            android:text="Home"
             android:textAllCaps="false"
-            android:textColor="#FFFFFF"
+            android:textColor="@color/m3_on_primary"
             android:textSize="12sp"
             android:textStyle="bold" />
 
@@ -82,11 +82,11 @@
             android:id="@+id/btn_tab_setup"
             style="?android:attr/borderlessButtonStyle"
             android:layout_width="0dp"
-            android:layout_height="34dp"
+            android:layout_height="48dp"
             android:layout_marginStart="3dp"
             android:layout_weight="1.25"
             android:background="@drawable/m3_pill_inactive"
-            android:text="Setup &amp; About"
+            android:text="Advanced"
             android:textAllCaps="false"
             android:textColor="@color/m3_on_surface_variant"
             android:textSize="12sp"
@@ -96,7 +96,7 @@
             android:id="@+id/btn_tab_logs"
             style="?android:attr/borderlessButtonStyle"
             android:layout_width="0dp"
-            android:layout_height="34dp"
+            android:layout_height="48dp"
             android:layout_marginStart="3dp"
             android:layout_weight="0.85"
             android:background="@drawable/m3_pill_inactive"
@@ -131,22 +131,21 @@
                 android:layout_height="wrap_content"
                 android:background="@drawable/m3_card_bg"
                 android:orientation="vertical"
-                android:padding="14dp">
+                android:padding="16dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                    android:orientation="vertical">
 
                     <TextView
-                        android:layout_width="0dp"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
+                        android:layout_marginBottom="8dp"
                         android:letterSpacing="0.06"
-                        android:text="BRIDGE STATUS"
+                        android:text="Bluetooth"
                         android:textColor="@color/m3_primary"
-                        android:textSize="10sp"
+                        android:textSize="14sp"
                         android:textStyle="bold" />
 
                     <!-- Status Pill Chip -->
@@ -185,137 +184,19 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="Bluetooth RFCOMM • Channel 1 • SPP UUID: 00001101"
+                    android:text="Pair once. Choose Connect on Windows, then select your PC here."
                     android:textColor="@color/m3_on_surface_variant"
-                    android:textSize="11sp" />
+                    android:textSize="13sp" />
 
-                <!-- Dynamic Action Buttons (Tightened height 38dp) -->
-                <LinearLayout
-                    android:id="@+id/layout_dynamic_buttons"
+                <Button
+                    android:id="@+id/btn_pair"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:orientation="horizontal">
-
-                    <!-- Start Button (visible when not running) -->
-                    <Button
-                        android:id="@+id/btn_action_start"
-                        style="?android:attr/borderlessButtonStyle"
-                        android:layout_width="0dp"
-                        android:layout_height="38dp"
-                        android:layout_weight="1"
-                        android:layout_marginEnd="4dp"
-                        android:background="@drawable/m3_btn_filled_success"
-                        android:text="Start"
-                        android:textAllCaps="false"
-                        android:textColor="#FFFFFF"
-                        android:textSize="13sp"
-                        android:textStyle="bold"
-                        android:visibility="gone" />
-
-                    <!-- Stop Button (visible when running) -->
-                    <Button
-                        android:id="@+id/btn_action_stop"
-                        style="?android:attr/borderlessButtonStyle"
-                        android:layout_width="0dp"
-                        android:layout_height="38dp"
-                        android:layout_weight="1"
-                        android:layout_marginEnd="4dp"
-                        android:background="@drawable/m3_btn_filled_error"
-                        android:text="Stop"
-                        android:textAllCaps="false"
-                        android:textColor="#FFFFFF"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
-
-                    <!-- Restart Button (visible when running) -->
-                    <Button
-                        android:id="@+id/btn_action_restart"
-                        style="?android:attr/borderlessButtonStyle"
-                        android:layout_width="0dp"
-                        android:layout_height="38dp"
-                        android:layout_weight="1"
-                        android:layout_marginStart="2dp"
-                        android:layout_marginEnd="2dp"
-                        android:background="@drawable/m3_btn_tonal"
-                        android:text="Restart"
-                        android:textAllCaps="false"
-                        android:textColor="@color/m3_on_secondary_container"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
-
-                    <!-- Exit Button (always visible) -->
-                    <Button
-                        android:id="@+id/btn_action_exit"
-                        style="?android:attr/borderlessButtonStyle"
-                        android:layout_width="0dp"
-                        android:layout_height="38dp"
-                        android:layout_weight="1"
-                        android:layout_marginStart="4dp"
-                        android:background="@drawable/m3_btn_outlined"
-                        android:text="Exit"
-                        android:textAllCaps="false"
-                        android:textColor="@color/m3_on_surface"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-            </LinearLayout>
-
-            <!-- Mode Selector Card (Tightened) -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:background="@drawable/m3_card_bg"
-                android:orientation="vertical"
-                android:padding="14dp">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:letterSpacing="0.06"
-                    android:text="CONNECTION MODE"
-                    android:textColor="@color/m3_primary"
-                    android:textSize="10sp"
-                    android:textStyle="bold" />
-
-                <!-- M3 Segmented Mode Pill Selector -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:background="@drawable/m3_pill_segmented_bg"
-                    android:orientation="horizontal"
-                    android:padding="2dp">
-
-                    <Button
-                        android:id="@+id/btn_mode_server"
-                        style="?android:attr/borderlessButtonStyle"
-                        android:layout_width="0dp"
-                        android:layout_height="32dp"
-                        android:layout_weight="1"
-                        android:background="@drawable/m3_pill_active"
-                        android:text="Server (Listen)"
-                        android:textAllCaps="false"
-                        android:textColor="#FFFFFF"
-                        android:textSize="12sp"
-                        android:textStyle="bold" />
-
-                    <Button
-                        android:id="@+id/btn_mode_client"
-                        style="?android:attr/borderlessButtonStyle"
-                        android:layout_width="0dp"
-                        android:layout_height="32dp"
-                        android:layout_marginStart="2dp"
-                        android:layout_weight="1"
-                        android:background="@drawable/m3_pill_inactive"
-                        android:text="Client (Connect)"
-                        android:textAllCaps="false"
-                        android:textColor="@color/m3_on_surface_variant"
-                        android:textSize="12sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-
+                    android:layout_height="48dp"
+                    android:background="@drawable/m3_btn_outlined"
+                    android:layout_marginTop="12dp"
+                    android:text="Pair a device"
+                    android:textAllCaps="false"
+                    android:textColor="@color/m3_primary" />
                 <!-- Client Mode Device Selector -->
                 <LinearLayout
                     android:id="@+id/layout_client_controls"
@@ -328,9 +209,9 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Select Paired PC:"
+                        android:text="Paired device"
                         android:textColor="@color/m3_on_surface_variant"
-                        android:textSize="11sp"
+                        android:textSize="13sp"
                         android:textStyle="bold" />
 
                     <FrameLayout
@@ -379,13 +260,88 @@
                             android:background="@drawable/m3_btn_filled_success"
                             android:text="Connect to PC"
                             android:textAllCaps="false"
-                            android:textColor="#FFFFFF"
+                            android:textColor="@color/m3_on_primary"
                             android:textSize="12sp"
                             android:textStyle="bold" />
                     </LinearLayout>
                 </LinearLayout>
             </LinearLayout>
 
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:background="@drawable/m3_card_bg"
+                android:layout_marginTop="16dp"
+                android:padding="16dp">
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Control direction"
+                    android:textSize="19sp"
+                    android:textStyle="bold"
+                    android:textColor="@color/m3_on_surface" />
+                <Button
+                    android:id="@+id/btn_pc"
+                    style="?android:attr/borderlessButtonStyle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="58dp"
+                    android:layout_marginTop="8dp"
+                    android:gravity="start|center_vertical"
+                    android:paddingHorizontal="16dp"
+                    android:paddingVertical="10dp"
+                    android:background="@drawable/m3_btn_tonal"
+                    android:text="Control PC   ·   Keyboard and mouse"
+                    android:textColor="@color/m3_on_secondary_container"
+                    android:textSize="15sp"
+                    android:textAllCaps="false" />
+                <Button
+                    android:id="@+id/btn_phone"
+                    style="?android:attr/borderlessButtonStyle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="58dp"
+                    android:layout_marginTop="8dp"
+                    android:gravity="start|center_vertical"
+                    android:paddingHorizontal="16dp"
+                    android:paddingVertical="10dp"
+                    android:background="@drawable/m3_btn_tonal"
+                    android:text="Control phone   ·   Allow Windows input"
+                    android:textColor="@color/m3_on_secondary_container"
+                    android:textSize="15sp"
+                    android:textAllCaps="false" />
+                <Button
+                    android:id="@+id/btn_open_digitizer"
+                    style="?android:attr/borderlessButtonStyle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="58dp"
+                    android:layout_marginTop="8dp"
+                    android:gravity="start|center_vertical"
+                    android:paddingHorizontal="16dp"
+                    android:paddingVertical="10dp"
+                    android:background="@drawable/m3_btn_tonal"
+                    android:text="Graphics tablet   ·   Draw on PC"
+                    android:textColor="@color/m3_on_secondary_container"
+                    android:textSize="15sp"
+                    android:textAllCaps="false" />
+                <TextView
+                    android:id="@+id/tv_direction"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:textSize="14sp"
+                    android:textColor="@color/m3_on_surface_variant" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/phone_options"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
             <!-- Test Typing Card (Tightened) -->
             <LinearLayout
                 android:layout_width="match_parent"
@@ -393,15 +349,15 @@
                 android:layout_marginTop="10dp"
                 android:background="@drawable/m3_card_bg"
                 android:orientation="vertical"
-                android:padding="14dp">
+                android:padding="16dp">
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:letterSpacing="0.06"
-                    android:text="QUICK TEST"
+                    android:text="Try your keyboard"
                     android:textColor="@color/m3_primary"
-                    android:textSize="10sp"
+                    android:textSize="14sp"
                     android:textStyle="bold" />
 
                 <EditText
@@ -410,7 +366,7 @@
                     android:layout_height="40dp"
                     android:layout_marginTop="6dp"
                     android:background="@drawable/m3_input_field_bg"
-                    android:hint="Click here and type on PC keyboard to test..."
+                    android:hint="Test typing from Windows"
                     android:paddingStart="12dp"
                     android:paddingEnd="12dp"
                     android:textColor="@color/m3_on_surface"
@@ -425,15 +381,15 @@
                 android:layout_marginTop="10dp"
                 android:background="@drawable/m3_card_bg"
                 android:orientation="vertical"
-                android:padding="14dp">
+                android:padding="16dp">
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:letterSpacing="0.06"
-                    android:text="KEYBOARD BEHAVIOR"
+                    android:text="Phone keyboard settings"
                     android:textColor="@color/m3_primary"
-                    android:textSize="10sp"
+                    android:textSize="14sp"
                     android:textStyle="bold" />
 
                 <!-- Enter Key Mode -->
@@ -546,7 +502,7 @@
                             android:layout_height="wrap_content"
                             android:text="Ctrl+C, Ctrl+V, Ctrl+A, Ctrl+Z, Ctrl+Enter"
                             android:textColor="@color/m3_on_surface_variant"
-                            android:textSize="11sp" />
+                            android:textSize="13sp" />
                     </LinearLayout>
 
                     <Switch
@@ -585,7 +541,7 @@
                             android:layout_height="wrap_content"
                             android:text="Tap to quick-switch, hold Alt to cycle apps"
                             android:textColor="@color/m3_on_surface_variant"
-                            android:textSize="11sp" />
+                            android:textSize="13sp" />
                     </LinearLayout>
 
                     <Switch
@@ -624,7 +580,7 @@
                             android:layout_height="wrap_content"
                             android:text="Bypass 'Message' watermarks in chat apps"
                             android:textColor="@color/m3_on_surface_variant"
-                            android:textSize="11sp" />
+                            android:textSize="13sp" />
                     </LinearLayout>
 
                     <Switch
@@ -635,54 +591,6 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- Stylus & Graphics Tablet Mode Card (Tightened) -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:background="@drawable/m3_card_bg"
-                android:orientation="vertical"
-                android:padding="14dp">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:letterSpacing="0.06"
-                    android:text="DIGITIZER TABLET"
-                    android:textColor="@color/m3_primary"
-                    android:textSize="10sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:text="Stylus &amp; Graphics Tablet Mode"
-                    android:textColor="@color/m3_on_surface"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:lineSpacingExtra="1.5dp"
-                    android:text="Transform this Android device into a pressure-sensitive graphics tablet for Windows. Draw with stylus in Photoshop, OneNote, Krita &amp; Paint."
-                    android:textColor="@color/m3_on_surface_variant"
-                    android:textSize="11sp" />
-
-                <Button
-                    android:id="@+id/btn_open_digitizer"
-                    style="?android:attr/borderlessButtonStyle"
-                    android:layout_width="match_parent"
-                    android:layout_height="38dp"
-                    android:layout_marginTop="10dp"
-                    android:background="@drawable/m3_btn_filled_primary"
-                    android:text="Open Graphics Tablet Pad"
-                    android:textAllCaps="false"
-                    android:textColor="#FFFFFF"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
             </LinearLayout>
 
         </LinearLayout>
@@ -707,41 +615,139 @@
             android:paddingEnd="16dp"
             android:paddingBottom="24dp">
 
-            <!-- Tagline Hero Card -->
+            <!-- Mode Selector Card (Tightened) -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
                 android:background="@drawable/m3_card_bg"
                 android:orientation="vertical"
-                android:padding="14dp">
+                android:padding="16dp">
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:letterSpacing="0.06"
-                    android:text="LAPDROID"
+                    android:text="Connection role"
                     android:textColor="@color/m3_primary"
-                    android:textSize="10sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:lineSpacingExtra="2dp"
-                    android:text="Seamlessly share keyboard, mouse pointer, and stylus across Windows and Android over Bluetooth without Wi-Fi."
-                    android:textColor="@color/m3_on_surface"
                     android:textSize="14sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:lineSpacingExtra="1.5dp"
-                    android:text="Lapdroid bridges your PC and phone into one unified workstation. Type across messaging apps, navigate with your laptop touchpad, and draw with pressure sensitivity in Windows creative software."
-                    android:textColor="@color/m3_on_surface_variant"
-                    android:textSize="11sp" />
+                    android:layout_marginTop="6dp"
+                    android:text="Client is the default on Android. Use Server here only when Windows is set to Client. Disconnect to change roles."
+                    android:textSize="14sp"
+                    android:textColor="@color/m3_on_surface_variant" />
+
+                <!-- M3 Segmented Mode Pill Selector -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/m3_pill_segmented_bg"
+                    android:orientation="horizontal"
+                    android:padding="2dp">
+
+                    <Button
+                        android:id="@+id/btn_mode_server"
+                        style="?android:attr/borderlessButtonStyle"
+                        android:layout_width="0dp"
+                        android:layout_height="48dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/m3_pill_active"
+                        android:text="Server (Listen)"
+                        android:textAllCaps="false"
+                        android:textColor="@color/m3_on_primary"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <Button
+                        android:id="@+id/btn_mode_client"
+                        style="?android:attr/borderlessButtonStyle"
+                        android:layout_width="0dp"
+                        android:layout_height="48dp"
+                        android:layout_marginStart="2dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/m3_pill_inactive"
+                        android:text="Client (Connect)"
+                        android:textAllCaps="false"
+                        android:textColor="@color/m3_on_surface_variant"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <!-- Dynamic Action Buttons (Tightened height 38dp) -->
+                <LinearLayout
+                    android:id="@+id/layout_dynamic_buttons"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:orientation="horizontal">
+
+                    <!-- Start Button (visible when not running) -->
+                    <Button
+                        android:id="@+id/btn_action_start"
+                        style="?android:attr/borderlessButtonStyle"
+                        android:layout_width="0dp"
+                        android:layout_height="48dp"
+                        android:layout_weight="1"
+                        android:layout_marginEnd="4dp"
+                        android:background="@drawable/m3_btn_filled_success"
+                        android:text="Start"
+                        android:textAllCaps="false"
+                        android:textColor="@color/m3_on_primary"
+                        android:textSize="13sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
+
+                    <!-- Stop Button (visible when running) -->
+                    <Button
+                        android:id="@+id/btn_action_stop"
+                        style="?android:attr/borderlessButtonStyle"
+                        android:layout_width="0dp"
+                        android:layout_height="48dp"
+                        android:layout_weight="1"
+                        android:layout_marginEnd="4dp"
+                        android:background="@drawable/m3_btn_filled_error"
+                        android:text="Stop"
+                        android:textAllCaps="false"
+                        android:textColor="@color/m3_on_primary"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <!-- Restart Button (visible when running) -->
+                    <Button
+                        android:id="@+id/btn_action_restart"
+                        style="?android:attr/borderlessButtonStyle"
+                        android:layout_width="0dp"
+                        android:layout_height="48dp"
+                        android:layout_weight="1"
+                        android:layout_marginStart="2dp"
+                        android:layout_marginEnd="2dp"
+                        android:background="@drawable/m3_btn_tonal"
+                        android:text="Restart"
+                        android:textAllCaps="false"
+                        android:textColor="@color/m3_on_secondary_container"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <!-- Exit Button (always visible) -->
+                    <Button
+                        android:id="@+id/btn_action_exit"
+                        style="?android:attr/borderlessButtonStyle"
+                        android:layout_width="0dp"
+                        android:layout_height="48dp"
+                        android:layout_weight="1"
+                        android:layout_marginStart="4dp"
+                        android:background="@drawable/m3_btn_outlined"
+                        android:text="Exit"
+                        android:textAllCaps="false"
+                        android:textColor="@color/m3_on_surface"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
             </LinearLayout>
 
             <!-- Grouped Material 3 Permissions Card (Tight & Elegant) -->
@@ -751,9 +757,9 @@
                 android:layout_marginTop="14dp"
                 android:layout_marginBottom="6dp"
                 android:letterSpacing="0.06"
-                android:text="REQUIRED PERMISSIONS"
+                android:text="Permissions for this direction"
                 android:textColor="@color/m3_primary"
-                android:textSize="10sp"
+                android:textSize="14sp"
                 android:textStyle="bold" />
 
             <LinearLayout
@@ -781,7 +787,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="1. Bluetooth &amp; Notifications"
+                            android:text="Bluetooth and notifications"
                             android:textColor="@color/m3_on_surface"
                             android:textSize="13sp"
                             android:textStyle="bold" />
@@ -792,20 +798,20 @@
                             android:layout_height="wrap_content"
                             android:text="Checking..."
                             android:textColor="@color/m3_on_surface_variant"
-                            android:textSize="11sp" />
+                            android:textSize="13sp" />
                     </LinearLayout>
 
                     <Button
                         android:id="@+id/btn_grant_bt"
                         style="?android:attr/borderlessButtonStyle"
                         android:layout_width="wrap_content"
-                        android:layout_height="32dp"
+                        android:layout_height="48dp"
                         android:background="@drawable/m3_btn_filled_primary"
                         android:paddingStart="14dp"
                         android:paddingEnd="14dp"
                         android:text="Grant"
                         android:textAllCaps="false"
-                        android:textColor="#FFFFFF"
+                        android:textColor="@color/m3_on_primary"
                         android:textSize="12sp"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -817,6 +823,7 @@
 
                 <!-- Item 2: Cursor Overlay -->
                 <LinearLayout
+                    android:id="@+id/phone_permission_2"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:gravity="center_vertical"
@@ -833,7 +840,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="2. Cursor Overlay (Display over apps)"
+                            android:text="Pointer overlay"
                             android:textColor="@color/m3_on_surface"
                             android:textSize="13sp"
                             android:textStyle="bold" />
@@ -844,20 +851,20 @@
                             android:layout_height="wrap_content"
                             android:text="Checking..."
                             android:textColor="@color/m3_on_surface_variant"
-                            android:textSize="11sp" />
+                            android:textSize="13sp" />
                     </LinearLayout>
 
                     <Button
                         android:id="@+id/btn_grant_overlay"
                         style="?android:attr/borderlessButtonStyle"
                         android:layout_width="wrap_content"
-                        android:layout_height="32dp"
+                        android:layout_height="48dp"
                         android:background="@drawable/m3_btn_filled_primary"
                         android:paddingStart="14dp"
                         android:paddingEnd="14dp"
                         android:text="Grant"
                         android:textAllCaps="false"
-                        android:textColor="#FFFFFF"
+                        android:textColor="@color/m3_on_primary"
                         android:textSize="12sp"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -869,6 +876,7 @@
 
                 <!-- Item 3: Accessibility -->
                 <LinearLayout
+                    android:id="@+id/phone_permission_3"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:gravity="center_vertical"
@@ -885,7 +893,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="3. Accessibility (Touch / Clicks)"
+                            android:text="Accessibility"
                             android:textColor="@color/m3_on_surface"
                             android:textSize="13sp"
                             android:textStyle="bold" />
@@ -896,20 +904,20 @@
                             android:layout_height="wrap_content"
                             android:text="Checking..."
                             android:textColor="@color/m3_on_surface_variant"
-                            android:textSize="11sp" />
+                            android:textSize="13sp" />
                     </LinearLayout>
 
                     <Button
                         android:id="@+id/btn_grant_access"
                         style="?android:attr/borderlessButtonStyle"
                         android:layout_width="wrap_content"
-                        android:layout_height="32dp"
+                        android:layout_height="48dp"
                         android:background="@drawable/m3_btn_filled_primary"
                         android:paddingStart="14dp"
                         android:paddingEnd="14dp"
                         android:text="Grant"
                         android:textAllCaps="false"
-                        android:textColor="#FFFFFF"
+                        android:textColor="@color/m3_on_primary"
                         android:textSize="12sp"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -921,6 +929,7 @@
 
                 <!-- Item 4: Direct Input Keyboard -->
                 <LinearLayout
+                    android:id="@+id/phone_permission_4"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
@@ -930,7 +939,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="4. Direct Input Keyboard (Pure Keystrokes)"
+                        android:text="Optional · Direct Input keyboard"
                         android:textColor="@color/m3_on_surface"
                         android:textSize="13sp"
                         android:textStyle="bold" />
@@ -940,7 +949,7 @@
                         android:layout_height="wrap_content"
                         android:text="Forwards hardware keystrokes directly to WhatsApp, Termux &amp; games"
                         android:textColor="@color/m3_on_surface_variant"
-                        android:textSize="11sp" />
+                        android:textSize="13sp" />
 
                     <TextView
                         android:id="@+id/tv_ime_status"
@@ -949,7 +958,7 @@
                         android:layout_marginTop="4dp"
                         android:text="Status: Checking..."
                         android:textColor="@color/m3_on_surface"
-                        android:textSize="11sp"
+                        android:textSize="13sp"
                         android:textStyle="bold" />
 
                     <LinearLayout
@@ -962,28 +971,28 @@
                             android:id="@+id/btn_open_ime_settings"
                             style="?android:attr/borderlessButtonStyle"
                             android:layout_width="0dp"
-                            android:layout_height="34dp"
+                            android:layout_height="48dp"
                             android:layout_weight="1"
                             android:layout_marginEnd="4dp"
                             android:background="@drawable/m3_btn_tonal"
                             android:text="1. Enable in Settings"
                             android:textAllCaps="false"
                             android:textColor="@color/m3_on_secondary_container"
-                            android:textSize="11sp"
+                            android:textSize="13sp"
                             android:textStyle="bold" />
 
                         <Button
                             android:id="@+id/btn_switch_ime"
                             style="?android:attr/borderlessButtonStyle"
                             android:layout_width="0dp"
-                            android:layout_height="34dp"
+                            android:layout_height="48dp"
                             android:layout_weight="1"
                             android:layout_marginStart="4dp"
                             android:background="@drawable/m3_btn_filled_primary"
                             android:text="2. Select as Keyboard"
                             android:textAllCaps="false"
-                            android:textColor="#FFFFFF"
-                            android:textSize="11sp"
+                            android:textColor="@color/m3_on_primary"
+                            android:textSize="13sp"
                             android:textStyle="bold" />
                     </LinearLayout>
                 </LinearLayout>
@@ -998,7 +1007,7 @@
                 android:letterSpacing="0.06"
                 android:text="ABOUT &amp; DEVELOPER"
                 android:textColor="@color/m3_primary"
-                android:textSize="10sp"
+                android:textSize="14sp"
                 android:textStyle="bold" />
 
             <LinearLayout
@@ -1006,7 +1015,7 @@
                 android:layout_height="wrap_content"
                 android:background="@drawable/m3_card_bg"
                 android:orientation="vertical"
-                android:padding="14dp">
+                android:padding="16dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -1016,12 +1025,12 @@
 
                     <FrameLayout
                         android:layout_width="38dp"
-                        android:layout_height="38dp"
+                        android:layout_height="48dp"
                         android:background="@drawable/m3_icon_container_bg">
 
                         <ImageView
                             android:layout_width="34dp"
-                            android:layout_height="34dp"
+                            android:layout_height="48dp"
                             android:layout_gravity="center"
                             android:contentDescription="Lapdroid Logo"
                             android:src="@mipmap/ic_launcher" />
@@ -1037,7 +1046,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Lapdroid v0.3.0"
+                            android:text="Lapdroid v0.4.0"
                             android:textColor="@color/m3_on_surface"
                             android:textSize="15sp"
                             android:textStyle="bold" />
@@ -1063,7 +1072,7 @@
                     android:id="@+id/btn_github_repo"
                     style="?android:attr/borderlessButtonStyle"
                     android:layout_width="match_parent"
-                    android:layout_height="38dp"
+                    android:layout_height="48dp"
                     android:background="@drawable/m3_btn_tonal"
                     android:text="GitHub Repository (github.com/silviuk/lapdroid)"
                     android:textAllCaps="false"
@@ -1078,7 +1087,7 @@
                     android:lineSpacingExtra="1.5dp"
                     android:text="Offline Privacy Guarantee: All communication runs entirely through local Bluetooth RFCOMM sockets. Zero Wi-Fi or Internet permissions required, no cloud dependencies, and zero telemetry."
                     android:textColor="@color/m3_outline"
-                    android:textSize="11sp" />
+                    android:textSize="13sp" />
             </LinearLayout>
 
         </LinearLayout>
@@ -1127,7 +1136,7 @@
                 android:layout_marginEnd="6dp"
                 android:text="Live:"
                 android:textColor="@color/m3_on_surface_variant"
-                android:textSize="11sp"
+                android:textSize="13sp"
                 android:textStyle="bold" />
 
             <Switch
@@ -1140,7 +1149,7 @@
                 android:id="@+id/btn_copy_logs"
                 style="?android:attr/borderlessButtonStyle"
                 android:layout_width="wrap_content"
-                android:layout_height="32dp"
+                android:layout_height="48dp"
                 android:layout_marginStart="8dp"
                 android:background="@drawable/m3_btn_tonal"
                 android:paddingStart="12dp"
@@ -1148,14 +1157,14 @@
                 android:text="Copy"
                 android:textAllCaps="false"
                 android:textColor="@color/m3_on_secondary_container"
-                android:textSize="11sp"
+                android:textSize="13sp"
                 android:textStyle="bold" />
 
             <Button
                 android:id="@+id/btn_clear_logs"
                 style="?android:attr/borderlessButtonStyle"
                 android:layout_width="wrap_content"
-                android:layout_height="32dp"
+                android:layout_height="48dp"
                 android:layout_marginStart="6dp"
                 android:background="@drawable/m3_btn_outlined"
                 android:paddingStart="12dp"
@@ -1163,7 +1172,7 @@
                 android:text="Clear"
                 android:textAllCaps="false"
                 android:textColor="@color/m3_on_surface"
-                android:textSize="11sp"
+                android:textSize="13sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
@@ -1186,7 +1195,7 @@
                 android:text="[Lapdroid Logs Initialized]\n"
                 android:textColor="@color/m3_terminal_text"
                 android:textIsSelectable="true"
-                android:textSize="11sp" />
+                android:textSize="13sp" />
         </ScrollView>
     </LinearLayout>
 

@@ -10,9 +10,9 @@
 #define PROTOCOL_MAGIC_1 0x55
 
 // Standard UUID string for RFCOMM Serial Port Profile
-// Standard SPP UUID: 00001101-0000-1000-8000-00805F9B34FB
+// Lapdroid service UUID: f84c8412-03b3-4f90-bd35-4f2dcdf01be1
 #define BT_BRIDGE_SERVICE_NAME "Lapdroid_Bridge"
-#define BT_BRIDGE_UUID_STR "00001101-0000-1000-8000-00805F9B34FB"
+#define BT_BRIDGE_UUID_STR "f84c8412-03b3-4f90-bd35-4f2dcdf01be1"
 
 // Message Types
 enum MessageType : uint8_t {
@@ -25,7 +25,10 @@ enum MessageType : uint8_t {
     MSG_TEXT_STRING     = 0x21,
     MSG_SYSTEM_ACTION   = 0x30,
     MSG_DEVICE_INFO     = 0x40,
-    MSG_STYLUS_INPUT    = 0x50
+    MSG_STYLUS_INPUT    = 0x50,
+    MSG_PC_ENABLED      = 0x51,
+    MSG_PC_CHORD        = 0x52, // virtual key, modifiers
+    MSG_PC_TEXT         = 0x53  // UTF-8
 };
 
 // Mouse Buttons

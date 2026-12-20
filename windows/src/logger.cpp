@@ -10,7 +10,7 @@ Logger& Logger::Instance() {
 
 Logger::Logger()
     : m_hWnd(NULL)
-    , m_loggingEnabled(true)
+    , m_loggingEnabled(false)
 {
 }
 

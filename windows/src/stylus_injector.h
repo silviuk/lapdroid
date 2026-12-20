@@ -17,6 +17,7 @@ public:
 
     bool Initialize();
     void Cleanup();
+    void Release();
 
     void ProcessStylusPacket(const StylusInputPayload& payload);
 
@@ -24,6 +25,7 @@ public:
 
 private:
     HSYNTHETICPOINTERDEVICE m_hPenDevice;
+    DWORD m_mouseUp = 0;
     bool m_isContact;
     bool m_inRange;
     int m_lastPixelX;

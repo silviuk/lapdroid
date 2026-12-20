@@ -1,16 +1,16 @@
 {
-  "version": "0.3.0",
+  "version": "0.4.0",
   "language": "en-us",
   "screenshots": [
     {
       "fileName": "controls.png",
-      "description": "Windows controls for Bluetooth connection, input capture, sensitivity and Android actions. Paired device details are hidden.",
-      "sha256": "94096e599b0b6b16e76c022b5f127a6d49899791ec1a80c5ae9c28f59ba23b94"
+      "description": "Home with Bluetooth pairing, direction controls and phone actions.",
+      "sha256": "d426d99f8b87e61367d45fb6f77c18f71a64741503ec26aff63285fa814634d3"
     },
     {
       "fileName": "diagnostics.png",
-      "description": "Activity & Logs controls with an empty diagnostic buffer after clearing the test session.",
-      "sha256": "1ab9a841766e2135971200a8f1df320251da5e1130b8ac216d4bf7ca7c250e18"
+      "description": "Logs with optional diagnostic logging turned off and a cleared buffer.",
+      "sha256": "104aa9d412ab72774f1e56bd37ce0eb47f08c057f3491e9d6f58859e0adf439f"
     }
   ]
 }

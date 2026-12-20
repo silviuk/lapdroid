@@ -99,6 +99,7 @@ public class CursorOverlayView extends View {
     }
 
     public synchronized void hide() {
+        updatePending = false;
         if (mIsAttached && mWindowManager != null) {
             try {
                 mWindowManager.removeView(this);
@@ -107,24 +108,26 @@ public class CursorOverlayView extends View {
         }
     }
 
-    public synchronized void moveDelta(int dx, int dy) {
-        if (!mIsAttached) {
-            show();
+    private boolean updatePending;
+    private synchronized void updatePosition() {
+        updatePending = false;
+        if (!mIsAttached || mWindowManager == null) return;
+        mParams.x = (int)mX;
+        mParams.y = (int)mY;
+        try {
+            mWindowManager.updateViewLayout(this, mParams);
+        } catch (IllegalArgumentException ignored) {
+            // The overlay may have been detached between frames.
         }
+    }
 
+    public synchronized void moveDelta(int dx, int dy) {
         mX = Math.max(0, Math.min(mScreenWidth - 1, mX + dx));
         mY = Math.max(0, Math.min(mScreenHeight - 1, mY + dy));
 
-        if (mIsAttached && mWindowManager != null) {
-            mParams.x = (int) mX;
-            mParams.y = (int) mY;
-            post(() -> {
-                if (mIsAttached && mWindowManager != null) {
-                    try {
-                        mWindowManager.updateViewLayout(this, mParams);
-                    } catch (Exception ignored) {}
-                }
-            });
+        if (mIsAttached && !updatePending) {
+            updatePending = true;
+            postOnAnimation(this::updatePosition);
         }
     }
 

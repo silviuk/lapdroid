@@ -143,7 +143,9 @@ bool InputCapture::StartCapture() {
     m_mouseHook = SetWindowsHookEx(WH_MOUSE_LL, GlobalMouseHookProc, hInst, 0);
 
     if (!m_keyboardHook || !m_mouseHook) {
-        StopCapture();
+        if (m_keyboardHook) UnhookWindowsHookEx(m_keyboardHook);
+        if (m_mouseHook) UnhookWindowsHookEx(m_mouseHook);
+        m_keyboardHook = m_mouseHook = NULL;
         return false;
     }
 

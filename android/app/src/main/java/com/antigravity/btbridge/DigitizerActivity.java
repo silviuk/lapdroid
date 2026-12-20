@@ -68,17 +68,29 @@ public class DigitizerActivity extends Activity {
     protected void onResume() {
         super.onResume();
         hideSystemUI();
-        updateConnectionStatus();
+        observed = BluetoothBridgeService.getInstance();
+        if (observed != null) observed.observe(monitor);
+        monitor.run();
+    }
+
+    private BluetoothBridgeService observed;
+    private final Runnable monitor = this::updateConnectionStatus;
+
+    @Override protected void onPause() {
+        if (observed != null) observed.removeObserver(monitor);
+        observed = null;
+        mDigitizerView.releaseContact();
+        super.onPause();
     }
 
     private void updateConnectionStatus() {
         BluetoothBridgeService service = BluetoothBridgeService.getInstance();
-        boolean connected = service != null && service.isConnected();
+        boolean connected = service != null && service.tabletAllowed();
         if (connected) {
             mTvConnectionPill.setText("● Connected to PC");
             mTvConnectionPill.setTextColor(0xFF9ECE6A);
         } else {
-            mTvConnectionPill.setText("○ Disconnected (Connect in Lapdroid Main)");
+            mTvConnectionPill.setText("○ Select Graphics tablet in Windows");
             mTvConnectionPill.setTextColor(0xFFF7768E);
         }
     }

@@ -1488,10 +1488,7 @@ public class InputAccessibilityService extends AccessibilityService {
 
             Rect tr = new Rect();
             target.getBoundsInScreen(tr);
-            CharSequence desc = target.getContentDescription();
-            CharSequence txt = target.getText();
-            String label = (desc != null) ? desc.toString() : ((txt != null) ? txt.toString() : target.getClassName().toString());
-            AppLogger.i("Accessibility", "Tab focus moved to [" + targetIndex + "/" + interactiveNodes.size() + "] " + label + " at " + tr);
+            AppLogger.i("Accessibility", "Tab focus moved to [" + targetIndex + "/" + interactiveNodes.size() + "] at " + tr);
 
             for (AccessibilityNodeInfo n : interactiveNodes) {
                 n.recycle();

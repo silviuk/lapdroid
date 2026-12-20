@@ -21,10 +21,9 @@ Committed submissions are verified rather than committed twice. Only `Published`
 means live. Pricing, markets, age ratings and privacy settings are inherited.
 
 Refresh screenshots for each release, recording the exact version and hashes in
-`store/Screenshots/screenshots.json`. Current captures show the actual v0.3 UI.
-Paired-device details are redacted and the test diagnostic buffer was cleared.
-`tools/build-store-screenshots.cjs` assembles local captures using development
-dependency `sharp`. The app itself has no Node dependency.
+`store/Screenshots/screenshots.json`. Current captures show the actual v0.4 UI.
+The captures use the default server role and a cleared diagnostic buffer.
+`tools/Build-StoreImages.ps1` assembles local captures using System.Drawing. The app itself has no Node dependency.
 
 The MSIX contains only the Windows companion. Android users install the separate
 APK. `runFullTrust` supports native Bluetooth sockets, input hooks and pen injection.

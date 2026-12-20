@@ -9,6 +9,7 @@
 #include "bluetooth_manager.h"
 #include "input_capture.h"
 #include "stylus_injector.h"
+#include "pc_input.h"
 
 struct ThemeColors {
     bool isDark;
@@ -60,7 +61,19 @@ private:
     void OnToggleLogging();
     void UpdateLogView();
     void DrawCards(HDC hdc);
-    void DrawSegmentedTabs(HDC hdc);
+    void Layout();
+    void RefreshDirection();
+    void SelectDirection(int mode);
+    void Revoke();
+    void Ping();
+    HWND m_tabs[3]{}, m_heading{}, m_help{}, m_metrics{}, m_tablet{}, m_stop{}, m_pair{};
+    HWND m_actionsTitle{}, m_connectionTitle{}, m_roleTitle{};
+    std::mutex m_gate;
+    std::atomic<int> m_grant{0};
+    std::atomic<bool> m_phoneAllowed{false};
+    ULONGLONG m_ping = 0;
+    int m_height = 0;
+    int m_width = 0;
 
     // Command handlers
     void OnConnectButtonClicked();
@@ -74,19 +87,20 @@ private:
     HWND m_hWnd;
     BluetoothManager* m_btManager;
     InputCapture* m_inputCapture;
+    PcInput m_pcInput;
+    HWND m_allowPc = NULL;
+
     StylusInjector m_stylusInjector;
 
     // Tabs
     int m_selectedTab;
-    int m_hoverTab;
-    std::vector<HWND> m_controlsTabHwnds;
+    std::vector<HWND> m_controlsTabHwnds, m_advanced;
     std::vector<HWND> m_logsTabHwnds;
 
     // Controls tab elements
     HWND m_hRadioServer;
     HWND m_hRadioClient;
-    HWND m_hLabelRadioServer;
-    HWND m_hLabelRadioClient;
+
     HWND m_hComboDevices;
     HWND m_hBtnRefresh;
     HWND m_hBtnConnect;

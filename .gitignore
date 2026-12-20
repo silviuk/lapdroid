@@ -5,6 +5,13 @@
 *.pyc
 __pycache__/
 
+# Local attachments and signing material
+.codex-attachments/
+*.keystore
+*.jks
+*.p12
+*.idsig
+
 # Android build directory
 android/build/
 

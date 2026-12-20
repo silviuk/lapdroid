@@ -20,7 +20,7 @@ all: $(TARGET) $(SETUP)
 $(RES_OBJ): $(RES) res/app.ico res/app.manifest
 	$(WINDRES) $(RES) -O coff -o $(RES_OBJ)
 
-$(TARGET): $(SRCS) $(RES_OBJ)
+$(TARGET): $(SRCS) $(RES_OBJ) src/pc_input.h src/protocol.h
 	mkdir -p $(BIN_DIR)
 	$(CXX) $(CXXFLAGS) $(SRCS) $(RES_OBJ) -o $(TARGET) $(LIBS)
 

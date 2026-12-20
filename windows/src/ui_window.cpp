@@ -8,6 +8,7 @@
 #include <dwmapi.h>
 #include <sstream>
 #include <iomanip>
+#include <algorithm>
 
 static const wchar_t* WINDOW_CLASS_NAME = L"Lapdroid_Class";
 
@@ -17,11 +18,8 @@ MainWindow::MainWindow(HINSTANCE hInstance, BluetoothManager* btManager, InputCa
     , m_btManager(btManager)
     , m_inputCapture(inputCapture)
     , m_selectedTab(0)
-    , m_hoverTab(-1)
     , m_hRadioServer(NULL)
     , m_hRadioClient(NULL)
-    , m_hLabelRadioServer(NULL)
-    , m_hLabelRadioClient(NULL)
     , m_hComboDevices(NULL)
     , m_hBtnRefresh(NULL)
     , m_hBtnConnect(NULL)
@@ -210,6 +208,7 @@ void MainWindow::ApplyTheme(bool isDark) {
         if (m_hBtnLock) SetWindowTheme(m_hBtnLock, themeName, NULL);
         if (m_hBtnScreenshot) SetWindowTheme(m_hBtnScreenshot, themeName, NULL);
 
+        if (m_allowPc) SetWindowTheme(m_allowPc, themeName, NULL);
         if (m_hCheckEnableLogging) SetWindowTheme(m_hCheckEnableLogging, themeName, NULL);
         if (m_hBtnCopyLogs) SetWindowTheme(m_hBtnCopyLogs, themeName, NULL);
         if (m_hBtnClearLogs) SetWindowTheme(m_hBtnClearLogs, themeName, NULL);
@@ -248,14 +247,14 @@ bool MainWindow::Create() {
 
     RegisterClassExW(&wc);
 
-    int winW = 560;
+    int winW = 710;
     int winH = 710;
 
     m_hWnd = CreateWindowExW(
         WS_EX_APPWINDOW,
         WINDOW_CLASS_NAME,
         L"Lapdroid - Bluetooth Input Bridge",
-        WS_OVERLAPPEDWINDOW & ~WS_MAXIMIZEBOX & ~WS_THICKFRAME,
+        WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
         CW_USEDEFAULT, CW_USEDEFAULT, winW, winH,
         NULL, NULL, m_hInstance, this
     );
@@ -268,7 +267,7 @@ bool MainWindow::Create() {
 
     // Register logger target window
     Logger::Instance().SetHwnd(m_hWnd);
-    LOG_INFO(L"App", L"Lapdroid Windows v0.3.0 initialized");
+    LOG_INFO(L"App", L"Lapdroid Windows v0.4.0 initialized");
 
     ApplyModernFonts();
     CreateControls();
@@ -278,6 +277,8 @@ bool MainWindow::Create() {
 
     // Setup callbacks
     m_btManager->SetStatusCallback([this](ConnectionStatus status, const std::wstring& msg) {
+        Revoke();
+        m_phoneAllowed = false;
         PostMessageW(m_hWnd, WM_APP + 20, (WPARAM)status, 0);
     });
 
@@ -288,12 +289,23 @@ bool MainWindow::Create() {
     // Initialize Stylus / Windows Ink injection
     m_stylusInjector.Initialize();
     m_btManager->SetPacketCallback([this](uint8_t type, const uint8_t* payload, uint8_t len) {
-        if (type == MSG_STYLUS_INPUT && len >= sizeof(StylusInputPayload)) {
-            StylusInputPayload stylusPayload;
-            memcpy(&stylusPayload, payload, sizeof(StylusInputPayload));
-            m_stylusInjector.ProcessStylusPacket(stylusPayload);
+        if (type == MSG_PONG && len == 9) {
+            ULONGLONG stamp;
+            memcpy(&stamp, payload, 8);
+            PostMessageW(m_hWnd, WM_APP + 22, payload[8], (LPARAM)stamp);
+        } else if (type == MSG_DEVICE_INFO && len == 1) {
+            m_phoneAllowed = payload[0] == 1;
+            PostMessageW(m_hWnd, WM_APP + 23, 0, 0);
+        } else {
+            std::lock_guard<std::mutex> lock(m_gate);
+            if (m_grant == 2 && type == MSG_STYLUS_INPUT && len == sizeof(StylusInputPayload)) {
+                StylusInputPayload pen;
+                memcpy(&pen, payload, len);
+                if (pen.action <= STYLUS_UP) m_stylusInjector.ProcessStylusPacket(pen);
+            } else if (m_grant == 1) m_pcInput.receive(type, payload, len);
         }
     });
+    SetTimer(m_hWnd, 1, 5000, NULL);
 
     return true;
 }
@@ -325,325 +337,154 @@ void MainWindow::ApplyModernFonts() {
         FIXED_PITCH | FF_MODERN, L"Cascadia Code");
 }
 
-void MainWindow::DrawSegmentedTabs(HDC hdc) {
-    int padX = 20;
-    int cardW = 504;
-    int tabY = 66;
-    int tabH = 34;
+static const wchar_t* prefsKey = L"Software\\Lapdroid";
 
-    // 1. Segmented pill container
-    COLORREF containerBg = m_isDark ? RGB(36, 36, 36) : RGB(232, 232, 232);
-    COLORREF containerBorder = m_isDark ? RGB(56, 56, 56) : RGB(216, 216, 216);
-
-    HPEN hBorderPen = CreatePen(PS_SOLID, 1, containerBorder);
-    HBRUSH hContainerBrush = CreateSolidBrush(containerBg);
-    HGDIOBJ oldP = SelectObject(hdc, hBorderPen);
-    HGDIOBJ oldB = SelectObject(hdc, hContainerBrush);
-
-    RoundRect(hdc, padX, tabY, padX + cardW, tabY + tabH, 10, 10);
-
-    // 2. Tabs
-    int tabWidth = (cardW - 8) / 2;
-    RECT rcTabs[2] = {
-        { padX + 3, tabY + 3, padX + 3 + tabWidth, tabY + tabH - 3 },
-        { padX + 3 + tabWidth + 2, tabY + 3, padX + cardW - 3, tabY + tabH - 3 }
-    };
-
-    const wchar_t* tabTitles[2] = {
-        L"Controls & Actions",
-        L"Activity & Logs"
-    };
-
-    for (int i = 0; i < 2; ++i) {
-        bool isSelected = (m_selectedTab == i);
-        bool isHovered = (m_hoverTab == i);
-
-        if (isSelected) {
-            COLORREF activeBg = m_isDark ? RGB(56, 56, 56) : RGB(255, 255, 255);
-            COLORREF activeBorder = m_isDark ? RGB(76, 76, 76) : RGB(208, 208, 208);
-
-            HPEN hActivePen = CreatePen(PS_SOLID, 1, activeBorder);
-            HBRUSH hActiveBrush = CreateSolidBrush(activeBg);
-            SelectObject(hdc, hActivePen);
-            SelectObject(hdc, hActiveBrush);
-
-            RoundRect(hdc, rcTabs[i].left, rcTabs[i].top, rcTabs[i].right, rcTabs[i].bottom, 8, 8);
-
-            DeleteObject(hActiveBrush);
-            DeleteObject(hActivePen);
-        } else if (isHovered) {
-            COLORREF hoverBg = m_isDark ? RGB(46, 46, 46) : RGB(242, 242, 242);
-            HBRUSH hHoverBrush = CreateSolidBrush(hoverBg);
-            HPEN hHoverPen = CreatePen(PS_SOLID, 1, hoverBg);
-            SelectObject(hdc, hHoverPen);
-            SelectObject(hdc, hHoverBrush);
-
-            RoundRect(hdc, rcTabs[i].left, rcTabs[i].top, rcTabs[i].right, rcTabs[i].bottom, 8, 8);
-
-            DeleteObject(hHoverBrush);
-            DeleteObject(hHoverPen);
-        }
-
-        SetBkMode(hdc, TRANSPARENT);
-        SetTextColor(hdc, isSelected ? m_theme.textTitle : m_theme.textMuted);
-        SelectObject(hdc, isSelected ? m_hFontBold : m_hFontNormal);
-        DrawTextW(hdc, tabTitles[i], -1, &rcTabs[i], DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-    }
-
-    SelectObject(hdc, oldP);
-    SelectObject(hdc, oldB);
-    DeleteObject(hContainerBrush);
-    DeleteObject(hBorderPen);
+static ULONGLONG Preference(const wchar_t* key, ULONGLONG fallback) {
+    ULONGLONG value;
+    DWORD size = sizeof(value);
+    return RegGetValueW(HKEY_CURRENT_USER, prefsKey, key, RRF_RT_REG_QWORD,
+        nullptr, &value, &size) == ERROR_SUCCESS ? value : fallback;
 }
 
-void MainWindow::DrawCards(HDC hdc) {
-    int padX = 20;
-    int cardW = 504;
+static void Remember(const wchar_t* key, ULONGLONG value) {
+    RegSetKeyValueW(HKEY_CURRENT_USER, prefsKey, key, REG_QWORD, &value, sizeof(value));
+}
 
-    HGDIOBJ oldPen = SelectObject(hdc, m_hCardBorderPen);
-    HGDIOBJ oldBrush = SelectObject(hdc, m_hCardBrush);
-
-    // Card 1: Connection & Pairing
-    RoundRect(hdc, padX, 106, padX + cardW, 296, 12, 12);
-
-    // Card 2: Input Redirection
-    RoundRect(hdc, padX, 306, padX + cardW, 456, 12, 12);
-
-    // Card 3: Quick Phone Actions
-    RoundRect(hdc, padX, 466, padX + cardW, 626, 12, 12);
-
-    SelectObject(hdc, oldPen);
-    SelectObject(hdc, oldBrush);
+void MainWindow::DrawCards(HDC dc) {
+    auto pen = SelectObject(dc, m_hCardBorderPen);
+    auto brush = SelectObject(dc, m_hCardBrush);
+    auto card = [&](int top, int bottom) {
+        RoundRect(dc, 20, top, m_width - 20, bottom, 18, 18);
+    };
+    if (m_selectedTab == 0) {
+        card(82, 224);
+        card(238, 400);
+        card(414, m_height - 18);
+    } else card(82, m_height - 18);
+    SelectObject(dc, pen);
+    SelectObject(dc, brush);
 }
 
 void MainWindow::CreateControls() {
-    int padX = 20;
-    int cardW = 504;
-    int curY = 14;
+    auto make = [&](LPCWSTR type, LPCWSTR text, int id, DWORD style, HFONT font,
+                    std::vector<HWND>* group) {
+        HWND h = CreateWindowExW(0, type, text, WS_CHILD | style,
+            0, 0, 0, 0, m_hWnd, (HMENU)(INT_PTR)id, m_hInstance, nullptr);
+        SendMessageW(h, WM_SETFONT, (WPARAM)font, TRUE);
+        if (group) group->push_back(h);
+        else ShowWindow(h, SW_SHOW);
+        return h;
+    };
+    auto home = &m_controlsTabHwnds;
+    auto advanced = &m_advanced;
+    auto logs = &m_logsTabHwnds;
+    auto button = [&](LPCWSTR text, int id, std::vector<HWND>* group, DWORD style = BS_PUSHBUTTON) {
+        return make(L"BUTTON", text, id, WS_TABSTOP | style, m_hFontNormal, group);
+    };
+    auto label = [&](LPCWSTR text, std::vector<HWND>* group, HFONT font) {
+        return make(L"STATIC", text, 0, SS_LEFT | SS_NOPREFIX, font, group);
+    };
+    m_heading = label(L"Lapdroid", nullptr, m_hFontTitle);
+    m_tabs[0] = button(L"Home", IDC_TAB_HOME, nullptr, BS_OWNERDRAW);
+    m_tabs[1] = button(L"Advanced", IDC_TAB_SETTINGS, nullptr, BS_OWNERDRAW);
+    m_tabs[2] = button(L"Logs", IDC_TAB_LOGS, nullptr, BS_OWNERDRAW);
+    m_connectionTitle = label(L"Bluetooth", home, m_hFontBold);
+    m_hStatusText = label(L"Pair your phone, then choose Connect.", home, m_hFontStatus);
+    m_metrics = label(L"", home, m_hFontNormal);
+    m_hBtnConnect = button(L"Connect", IDC_BTN_CONNECT, home, BS_OWNERDRAW);
+    m_pair = button(L"Pair device", IDC_PAIR, home);
+    m_hComboDevices = make(L"COMBOBOX", L"", IDC_COMBO_DEVICES,
+        CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, m_hFontNormal, home);
+    m_hBtnRefresh = button(L"Refresh", IDC_BTN_REFRESH, home);
+    m_hLabelStylusStatus = label(L"Control direction", home, m_hFontBold);
+    m_hBtnToggleCapture = button(L"Control phone", IDC_BTN_TOGGLE_CAPTURE, home, BS_OWNERDRAW);
+    m_allowPc = button(L"Control PC", IDC_ALLOW_PC_INPUT, home, BS_OWNERDRAW);
+    m_tablet = button(L"Graphics tablet", IDC_TABLET, home, BS_OWNERDRAW);
+    m_stop = button(L"Stop control", IDC_STOP_INPUT, home);
+    m_help = label(L"", home, m_hFontNormal);
+    m_actionsTitle = label(L"Phone actions", home, m_hFontBold);
+    m_hBtnBack = button(L"Back", IDC_BTN_ACT_BACK, home);
+    m_hBtnHome = button(L"Home", IDC_BTN_ACT_HOME, home);
+    m_hBtnRecents = button(L"Recents", IDC_BTN_ACT_RECENTS, home);
+    m_hBtnNotif = button(L"Alerts", IDC_BTN_ACT_NOTIF, home);
+    m_hBtnLock = button(L"Lock", IDC_BTN_ACT_LOCK, home);
+    m_hBtnVolDown = button(L"Volume −", IDC_BTN_ACT_VOLDOWN, home);
+    m_hBtnVolUp = button(L"Volume +", IDC_BTN_ACT_VOLUP, home);
+    m_hBtnMute = button(L"Mute", IDC_BTN_ACT_MUTE, home);
+    m_hBtnPlay = button(L"Play / pause", IDC_BTN_ACT_PLAY, home);
+    m_hBtnScreenshot = button(L"Screenshot", IDC_BTN_ACT_SCREENSHOT, home);
+    m_hBtnMinimizeTray = button(L"Hide in tray", IDC_BTN_MINIMIZE_TRAY, home);
 
-    // Title label
-    HWND hTitle = CreateWindowExW(0, L"STATIC", L"Lapdroid",
-        WS_CHILD | WS_VISIBLE | SS_LEFT,
-        padX, curY, 340, 28, m_hWnd, NULL, m_hInstance, NULL);
-    SendMessageW(hTitle, WM_SETFONT, (WPARAM)m_hFontTitle, TRUE);
-    curY += 30;
-
-    // Subtitle label (SS_NOPREFIX prevents hiding '&')
-    HWND hSub = CreateWindowExW(0, L"STATIC", L"Share keyboard, mouse pointer and stylus seamlessly between Windows & Android",
-        WS_CHILD | WS_VISIBLE | SS_LEFT | SS_NOPREFIX,
-        padX, curY, cardW, 18, m_hWnd, NULL, m_hInstance, NULL);
-    SendMessageW(hSub, WM_SETFONT, (WPARAM)m_hFontNormal, TRUE);
-    curY += 24;
-
-    // Segmented tabs are drawn in WM_PAINT at y = 66..100
-
-    // ================= CONTROLS TAB CONTENT =================
-    // Card 1: Connection & Pairing
-    int c1Y = 116;
-    HWND hModeLabel = CreateWindowExW(0, L"STATIC", L"1. Connection Mode & Bluetooth Pairing",
-        WS_CHILD | WS_VISIBLE | SS_LEFT | SS_NOPREFIX,
-        padX + 14, c1Y, cardW - 28, 20, m_hWnd, NULL, m_hInstance, NULL);
-    SendMessageW(hModeLabel, WM_SETFONT, (WPARAM)m_hFontBold, TRUE);
-    m_controlsTabHwnds.push_back(hModeLabel);
-    c1Y += 24;
-
-    m_hRadioServer = CreateWindowExW(0, L"BUTTON", L"",
-        WS_CHILD | WS_VISIBLE | BS_AUTORADIOBUTTON | WS_GROUP,
-        padX + 16, c1Y, 18, 18, m_hWnd, (HMENU)IDC_RADIO_SERVER, m_hInstance, NULL);
-    m_hLabelRadioServer = CreateWindowExW(0, L"STATIC", L"Server Mode (Wait for Android phone to connect wirelessly)",
-        WS_CHILD | WS_VISIBLE | SS_NOTIFY,
-        padX + 38, c1Y, cardW - 54, 18, m_hWnd, (HMENU)IDC_LABEL_RADIO_SERVER, m_hInstance, NULL);
-    SendMessageW(m_hLabelRadioServer, WM_SETFONT, (WPARAM)m_hFontNormal, TRUE);
-    m_controlsTabHwnds.push_back(m_hRadioServer);
-    m_controlsTabHwnds.push_back(m_hLabelRadioServer);
-    c1Y += 22;
-
-    m_hRadioClient = CreateWindowExW(0, L"BUTTON", L"",
-        WS_CHILD | WS_VISIBLE | BS_AUTORADIOBUTTON,
-        padX + 16, c1Y, 18, 18, m_hWnd, (HMENU)IDC_RADIO_CLIENT, m_hInstance, NULL);
-    m_hLabelRadioClient = CreateWindowExW(0, L"STATIC", L"Client Mode (Initiate connection to paired Android phone)",
-        WS_CHILD | WS_VISIBLE | SS_NOTIFY,
-        padX + 38, c1Y, cardW - 54, 18, m_hWnd, (HMENU)IDC_LABEL_RADIO_CLIENT, m_hInstance, NULL);
-    SendMessageW(m_hLabelRadioClient, WM_SETFONT, (WPARAM)m_hFontNormal, TRUE);
-    Button_SetCheck(m_hRadioServer, BST_CHECKED);
-    m_controlsTabHwnds.push_back(m_hRadioClient);
-    m_controlsTabHwnds.push_back(m_hLabelRadioClient);
-    c1Y += 24;
-
-    // Device dropdown and refresh button
-    m_hComboDevices = CreateWindowExW(0, L"COMBOBOX", L"",
-        WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP,
-        padX + 14, c1Y, cardW - 146, 200, m_hWnd, (HMENU)IDC_COMBO_DEVICES, m_hInstance, NULL);
-    SendMessageW(m_hComboDevices, WM_SETFONT, (WPARAM)m_hFontNormal, TRUE);
-
-    m_hBtnRefresh = CreateWindowExW(0, L"BUTTON", L"Refresh",
-        WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-        padX + cardW - 124, c1Y - 1, 110, 26, m_hWnd, (HMENU)IDC_BTN_REFRESH, m_hInstance, NULL);
-    SendMessageW(m_hBtnRefresh, WM_SETFONT, (WPARAM)m_hFontNormal, TRUE);
-    m_controlsTabHwnds.push_back(m_hComboDevices);
-    m_controlsTabHwnds.push_back(m_hBtnRefresh);
-    c1Y += 32;
-
-    // Connect / Disconnect button
-    m_hBtnConnect = CreateWindowExW(0, L"BUTTON", L"Start Bluetooth Server",
-        WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-        padX + 14, c1Y, cardW - 28, 34, m_hWnd, (HMENU)IDC_BTN_CONNECT, m_hInstance, NULL);
-    SendMessageW(m_hBtnConnect, WM_SETFONT, (WPARAM)m_hFontBold, TRUE);
-    m_controlsTabHwnds.push_back(m_hBtnConnect);
-    c1Y += 40;
-
-    // Status labels
-    m_hStatusText = CreateWindowExW(0, L"STATIC", L"● Status: Ready (Disconnected)",
-        WS_CHILD | WS_VISIBLE | SS_LEFT,
-        padX + 14, c1Y, (cardW - 28) / 2, 18, m_hWnd, (HMENU)IDC_STATUS_TEXT, m_hInstance, NULL);
-    SendMessageW(m_hStatusText, WM_SETFONT, (WPARAM)m_hFontStatus, TRUE);
-    m_controlsTabHwnds.push_back(m_hStatusText);
-
-    std::wstring stylusStatus = m_stylusInjector.IsPenDeviceActive()
-        ? L"Stylus: Windows Ink Active"
-        : L"Stylus: Touch/Mouse Mode";
-    m_hLabelStylusStatus = CreateWindowExW(0, L"STATIC", stylusStatus.c_str(),
-        WS_CHILD | WS_VISIBLE | SS_RIGHT,
-        padX + 14 + (cardW - 28) / 2, c1Y, (cardW - 28) / 2, 18, m_hWnd, NULL, m_hInstance, NULL);
-    SendMessageW(m_hLabelStylusStatus, WM_SETFONT, (WPARAM)m_hFontNormal, TRUE);
-    m_controlsTabHwnds.push_back(m_hLabelStylusStatus);
-
-    // Card 2: Input Redirection
-    int c2Y = 316;
-    HWND hInputLabel = CreateWindowExW(0, L"STATIC", L"2. Input Redirection",
-        WS_CHILD | WS_VISIBLE | SS_LEFT,
-        padX + 14, c2Y, cardW - 28, 20, m_hWnd, NULL, m_hInstance, NULL);
-    SendMessageW(hInputLabel, WM_SETFONT, (WPARAM)m_hFontBold, TRUE);
-    m_controlsTabHwnds.push_back(hInputLabel);
-    c2Y += 24;
-
-    m_hBtnToggleCapture = CreateWindowExW(0, L"BUTTON", L"Capture Input for Android Phone (Hotkey: F12)",
-        WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-        padX + 14, c2Y, cardW - 28, 36, m_hWnd, (HMENU)IDC_BTN_TOGGLE_CAPTURE, m_hInstance, NULL);
-    SendMessageW(m_hBtnToggleCapture, WM_SETFONT, (WPARAM)m_hFontBold, TRUE);
-    m_controlsTabHwnds.push_back(m_hBtnToggleCapture);
-    c2Y += 42;
-
-    // Sensitivity slider
-    m_hLabelSensitivity = CreateWindowExW(0, L"STATIC", L"Touchpad Sensitivity: 3.0x",
-        WS_CHILD | WS_VISIBLE | SS_LEFT,
-        padX + 14, c2Y + 4, 190, 18, m_hWnd, (HMENU)IDC_LABEL_SENSITIVITY, m_hInstance, NULL);
-    SendMessageW(m_hLabelSensitivity, WM_SETFONT, (WPARAM)m_hFontNormal, TRUE);
-
-    m_hSliderSensitivity = CreateWindowExW(0, TRACKBAR_CLASSW, L"",
-        WS_CHILD | WS_VISIBLE | TBS_AUTOTICKS | TBS_ENABLESELRANGE,
-        padX + 210, c2Y, cardW - 224, 26, m_hWnd, (HMENU)IDC_SLIDER_SENSITIVITY, m_hInstance, NULL);
+    m_roleTitle = label(L"Connection role  ·  Disconnect before changing roles", advanced, m_hFontBold);
+    m_hRadioServer = button(L"Server (recommended)   ·   Wait for Android to connect", IDC_RADIO_SERVER, advanced, BS_AUTORADIOBUTTON | WS_GROUP);
+    m_hRadioClient = button(L"Client   ·   Connect to a phone running in server mode", IDC_RADIO_CLIENT, advanced, BS_AUTORADIOBUTTON);
+    Button_SetCheck(Preference(L"Client", 0) ? m_hRadioClient : m_hRadioServer, BST_CHECKED);
+    m_hLabelSensitivity = label(L"", advanced, m_hFontBold);
+    m_hSliderSensitivity = make(TRACKBAR_CLASSW, L"", IDC_SLIDER_SENSITIVITY,
+        TBS_AUTOTICKS | WS_TABSTOP | WS_GROUP, m_hFontNormal, advanced);
     SendMessageW(m_hSliderSensitivity, TBM_SETRANGE, TRUE, MAKELPARAM(10, 50));
-    SendMessageW(m_hSliderSensitivity, TBM_SETPOS, TRUE, 30);
-    m_controlsTabHwnds.push_back(m_hLabelSensitivity);
-    m_controlsTabHwnds.push_back(m_hSliderSensitivity);
-    c2Y += 30;
+    SendMessageW(m_hSliderSensitivity, TBM_SETPOS, TRUE, Preference(L"Sensitivity", 30));
+    SendMessageW(m_hWnd, WM_HSCROLL, 0, (LPARAM)m_hSliderSensitivity);
 
-    // Hint label
-    HWND hHint = CreateWindowExW(0, L"STATIC",
-        L"Tip: Press F12 to capture/release. Tricky keys: Esc (Back), Win (Home), Alt+Tab (Recents), Ctrl+Enter (Send), PrintScreen, and Media/Volume keys.",
-        WS_CHILD | WS_VISIBLE | SS_LEFT,
-        padX + 14, c2Y, cardW - 28, 32, m_hWnd, NULL, m_hInstance, NULL);
-    SendMessageW(hHint, WM_SETFONT, (WPARAM)m_hFontNormal, TRUE);
-    m_controlsTabHwnds.push_back(hHint);
-
-    // Card 3: Quick Phone Actions
-    int c3Y = 476;
-    HWND hActionLabel = CreateWindowExW(0, L"STATIC", L"3. Quick Phone Actions & Navigation",
-        WS_CHILD | WS_VISIBLE | SS_LEFT,
-        padX + 14, c3Y, cardW - 28, 20, m_hWnd, NULL, m_hInstance, NULL);
-    SendMessageW(hActionLabel, WM_SETFONT, (WPARAM)m_hFontBold, TRUE);
-    m_controlsTabHwnds.push_back(hActionLabel);
-    c3Y += 26;
-
-    int btnW = 88;
-    int gap = 9;
-    int row1X = padX + 14;
-
-    m_hBtnBack = CreateWindowExW(0, L"BUTTON", L"Back", WS_CHILD | WS_VISIBLE, row1X, c3Y, btnW, 26, m_hWnd, (HMENU)IDC_BTN_ACT_BACK, m_hInstance, NULL);
-    row1X += btnW + gap;
-    m_hBtnHome = CreateWindowExW(0, L"BUTTON", L"Home", WS_CHILD | WS_VISIBLE, row1X, c3Y, btnW, 26, m_hWnd, (HMENU)IDC_BTN_ACT_HOME, m_hInstance, NULL);
-    row1X += btnW + gap;
-    m_hBtnRecents = CreateWindowExW(0, L"BUTTON", L"Recents", WS_CHILD | WS_VISIBLE, row1X, c3Y, btnW, 26, m_hWnd, (HMENU)IDC_BTN_ACT_RECENTS, m_hInstance, NULL);
-    row1X += btnW + gap;
-    m_hBtnNotif = CreateWindowExW(0, L"BUTTON", L"Notif", WS_CHILD | WS_VISIBLE, row1X, c3Y, btnW, 26, m_hWnd, (HMENU)IDC_BTN_ACT_NOTIF, m_hInstance, NULL);
-    row1X += btnW + gap;
-    m_hBtnLock = CreateWindowExW(0, L"BUTTON", L"Lock", WS_CHILD | WS_VISIBLE, row1X, c3Y, btnW, 26, m_hWnd, (HMENU)IDC_BTN_ACT_LOCK, m_hInstance, NULL);
-    c3Y += 32;
-
-    int row2X = padX + 14;
-    m_hBtnVolDown = CreateWindowExW(0, L"BUTTON", L"Vol -", WS_CHILD | WS_VISIBLE, row2X, c3Y, btnW, 26, m_hWnd, (HMENU)IDC_BTN_ACT_VOLDOWN, m_hInstance, NULL);
-    row2X += btnW + gap;
-    m_hBtnVolUp = CreateWindowExW(0, L"BUTTON", L"Vol +", WS_CHILD | WS_VISIBLE, row2X, c3Y, btnW, 26, m_hWnd, (HMENU)IDC_BTN_ACT_VOLUP, m_hInstance, NULL);
-    row2X += btnW + gap;
-    m_hBtnMute = CreateWindowExW(0, L"BUTTON", L"Mute", WS_CHILD | WS_VISIBLE, row2X, c3Y, btnW, 26, m_hWnd, (HMENU)IDC_BTN_ACT_MUTE, m_hInstance, NULL);
-    row2X += btnW + gap;
-    m_hBtnPlay = CreateWindowExW(0, L"BUTTON", L"Play/Pause", WS_CHILD | WS_VISIBLE, row2X, c3Y, btnW, 26, m_hWnd, (HMENU)IDC_BTN_ACT_PLAY, m_hInstance, NULL);
-    row2X += btnW + gap;
-    m_hBtnScreenshot = CreateWindowExW(0, L"BUTTON", L"Screenshot", WS_CHILD | WS_VISIBLE, row2X, c3Y, btnW, 26, m_hWnd, (HMENU)IDC_BTN_ACT_SCREENSHOT, m_hInstance, NULL);
-    c3Y += 34;
-
-    SendMessageW(m_hBtnBack, WM_SETFONT, (WPARAM)m_hFontNormal, TRUE);
-    SendMessageW(m_hBtnHome, WM_SETFONT, (WPARAM)m_hFontNormal, TRUE);
-    SendMessageW(m_hBtnRecents, WM_SETFONT, (WPARAM)m_hFontNormal, TRUE);
-    SendMessageW(m_hBtnNotif, WM_SETFONT, (WPARAM)m_hFontNormal, TRUE);
-    SendMessageW(m_hBtnLock, WM_SETFONT, (WPARAM)m_hFontNormal, TRUE);
-    SendMessageW(m_hBtnVolDown, WM_SETFONT, (WPARAM)m_hFontNormal, TRUE);
-    SendMessageW(m_hBtnVolUp, WM_SETFONT, (WPARAM)m_hFontNormal, TRUE);
-    SendMessageW(m_hBtnMute, WM_SETFONT, (WPARAM)m_hFontNormal, TRUE);
-    SendMessageW(m_hBtnPlay, WM_SETFONT, (WPARAM)m_hFontNormal, TRUE);
-    SendMessageW(m_hBtnScreenshot, WM_SETFONT, (WPARAM)m_hFontNormal, TRUE);
-
-    m_controlsTabHwnds.push_back(m_hBtnBack);
-    m_controlsTabHwnds.push_back(m_hBtnHome);
-    m_controlsTabHwnds.push_back(m_hBtnRecents);
-    m_controlsTabHwnds.push_back(m_hBtnNotif);
-    m_controlsTabHwnds.push_back(m_hBtnLock);
-    m_controlsTabHwnds.push_back(m_hBtnVolDown);
-    m_controlsTabHwnds.push_back(m_hBtnVolUp);
-    m_controlsTabHwnds.push_back(m_hBtnMute);
-    m_controlsTabHwnds.push_back(m_hBtnPlay);
-    m_controlsTabHwnds.push_back(m_hBtnScreenshot);
-
-    // Minimize to System Tray button
-    m_hBtnMinimizeTray = CreateWindowExW(0, L"BUTTON", L"Hide to System Tray (Keep Running in Background)",
-        WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-        padX + 14, c3Y, cardW - 28, 30, m_hWnd, (HMENU)IDC_BTN_MINIMIZE_TRAY, m_hInstance, NULL);
-    SendMessageW(m_hBtnMinimizeTray, WM_SETFONT, (WPARAM)m_hFontNormal, TRUE);
-    m_controlsTabHwnds.push_back(m_hBtnMinimizeTray);
-
-    // ================= LOGS TAB CONTENT =================
-    int logTopY = 106;
-    m_hCheckEnableLogging = CreateWindowExW(0, L"BUTTON", L"Enable Diagnostic Logging",
-        WS_CHILD | BS_AUTOCHECKBOX | WS_TABSTOP,
-        padX + 2, logTopY + 2, 230, 24, m_hWnd, (HMENU)IDC_CHECK_ENABLE_LOGGING, m_hInstance, NULL);
-    SendMessageW(m_hCheckEnableLogging, WM_SETFONT, (WPARAM)m_hFontBold, TRUE);
-    Button_SetCheck(m_hCheckEnableLogging, Logger::Instance().IsLoggingEnabled() ? BST_CHECKED : BST_UNCHECKED);
-    m_logsTabHwnds.push_back(m_hCheckEnableLogging);
-
-    m_hBtnCopyLogs = CreateWindowExW(0, L"BUTTON", L"Copy Logs",
-        WS_CHILD | BS_PUSHBUTTON,
-        padX + cardW - 216, logTopY, 104, 28, m_hWnd, (HMENU)IDC_BTN_COPY_LOGS, m_hInstance, NULL);
-    SendMessageW(m_hBtnCopyLogs, WM_SETFONT, (WPARAM)m_hFontNormal, TRUE);
-    m_logsTabHwnds.push_back(m_hBtnCopyLogs);
-
-    m_hBtnClearLogs = CreateWindowExW(0, L"BUTTON", L"Clear Logs",
-        WS_CHILD | BS_PUSHBUTTON,
-        padX + cardW - 104, logTopY, 104, 28, m_hWnd, (HMENU)IDC_BTN_CLEAR_LOGS, m_hInstance, NULL);
-    SendMessageW(m_hBtnClearLogs, WM_SETFONT, (WPARAM)m_hFontNormal, TRUE);
-    m_logsTabHwnds.push_back(m_hBtnClearLogs);
-
-    m_hEditLogs = CreateWindowExW(
-        WS_EX_CLIENTEDGE, L"EDIT", L"",
-        WS_CHILD | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY | WS_VSCROLL | WS_HSCROLL,
-        padX, logTopY + 36, cardW, 480, m_hWnd, (HMENU)IDC_EDIT_LOGS, m_hInstance, NULL
-    );
-    SendMessageW(m_hEditLogs, WM_SETFONT, (WPARAM)m_hFontLog, TRUE);
-    m_logsTabHwnds.push_back(m_hEditLogs);
-
-    // Initial state: show Controls tab, hide Logs tab
+    m_hCheckEnableLogging = button(L"Diagnostic logging", IDC_CHECK_ENABLE_LOGGING, logs, BS_AUTOCHECKBOX);
+    m_hBtnCopyLogs = button(L"Copy", IDC_BTN_COPY_LOGS, logs);
+    m_hBtnClearLogs = button(L"Clear", IDC_BTN_CLEAR_LOGS, logs);
+    m_hEditLogs = make(L"EDIT", L"", IDC_EDIT_LOGS,
+        ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY | WS_VSCROLL | WS_HSCROLL | WS_TABSTOP, m_hFontLog, logs);
     SwitchTab(0);
     OnModeChanged();
+}
+
+void MainWindow::Layout() {
+    if (!m_hEditLogs) return;
+    RECT rc;
+    GetClientRect(m_hWnd, &rc);
+    m_width = rc.right;
+    m_height = rc.bottom;
+    int width = m_width - 80;
+    int right = m_width - 40;
+    auto place = [](HWND h, int x, int y, int w, int height = 34) {
+        MoveWindow(h, x, y, w, height, TRUE);
+    };
+    place(m_heading, 26, 23, 160);
+    for (int i=0; i<3; ++i) place(m_tabs[i], right-290+i*102, 20, 98, 40);
+    place(m_connectionTitle, 40, 100, 145, 22);
+    place(m_metrics, 185, 100, width-145, 22);
+    place(m_hStatusText, 40, 128, width, 22);
+    bool client = !Button_GetCheck(m_hRadioServer);
+    place(m_hComboDevices, 40, 166, width-338, 220);
+    place(m_hBtnRefresh, right-330, 164, 84, 38);
+    place(m_pair, client ? right-238 : 40, 164, 106, 38);
+    place(m_hBtnConnect, right-124, 164, 124, 38);
+    place(m_hLabelStylusStatus, 40, 256, width-132, 26);
+    place(m_stop, right-120, 249, 120);
+    int third = (width-20)/3;
+    int x = 40;
+    for (HWND h : {m_hBtnToggleCapture, m_allowPc, m_tablet}) {
+        place(h, x, 292, third, 46);
+        x += third + 10;
+    }
+    place(m_help, 40, 350, width, 42);
+    place(m_actionsTitle, 40, 436, width-140, 24);
+    place(m_hBtnMinimizeTray, right-120, 426, 120);
+    int n = 0, cols = width > 1060 ? 10 : 5;
+    int step = (width+8)/cols;
+    int height = std::clamp((m_height-522)/2, 32, 54);
+    for (HWND h : {m_hBtnBack, m_hBtnHome, m_hBtnRecents, m_hBtnNotif, m_hBtnLock,
+                   m_hBtnVolDown, m_hBtnVolUp, m_hBtnMute, m_hBtnPlay, m_hBtnScreenshot}) {
+        place(h, 40+(n%cols)*step, 474+(n/cols)*(height+10), step-8, height);
+        ++n;
+    }
+    place(m_roleTitle, 40, 114, width);
+    place(m_hRadioServer, 40, 154, width);
+    place(m_hRadioClient, 40, 198, width);
+    place(m_hLabelSensitivity, 40, 278, width);
+    place(m_hSliderSensitivity, 40, 318, width, 44);
+    place(m_hCheckEnableLogging, 40, 104, width-236);
+    place(m_hBtnCopyLogs, right-218, 104, 104);
+    place(m_hBtnClearLogs, right-104, 104, 104);
+    place(m_hEditLogs, 40, 156, width, m_height-198);
+    InvalidateRect(m_hWnd, NULL, TRUE);
 }
 
 void MainWindow::OnToggleLogging() {
@@ -657,12 +498,12 @@ void MainWindow::SwitchTab(int tabIndex) {
     for (HWND h : m_controlsTabHwnds) {
         if (h && IsWindow(h)) ShowWindow(h, showControls ? SW_SHOW : SW_HIDE);
     }
-    for (HWND h : m_logsTabHwnds) {
-        if (h && IsWindow(h)) ShowWindow(h, showControls ? SW_HIDE : SW_SHOW);
-    }
-    if (!showControls) {
-        UpdateLogView();
-    }
+
+    for (HWND h : m_advanced) ShowWindow(h, tabIndex == 1 ? SW_SHOW : SW_HIDE);
+    for (HWND h : m_logsTabHwnds) ShowWindow(h, tabIndex == 2 ? SW_SHOW : SW_HIDE);
+    if (tabIndex == 2) UpdateLogView();
+    for (HWND h : m_tabs) InvalidateRect(h, NULL, TRUE);
+    OnModeChanged();
     InvalidateRect(m_hWnd, NULL, TRUE);
 }
 
@@ -706,6 +547,7 @@ void MainWindow::RefreshDeviceList() {
     ComboBox_ResetContent(m_hComboDevices);
     m_cachedDevices = m_btManager->GetPairedDevices();
 
+    auto preferred = Preference(L"Phone", 0);
     int defaultIndex = -1;
     for (size_t i = 0; i < m_cachedDevices.size(); ++i) {
         std::wstring displayName = m_cachedDevices[i].name;
@@ -716,6 +558,7 @@ void MainWindow::RefreshDeviceList() {
         }
 
         ComboBox_AddString(m_hComboDevices, displayName.c_str());
+        if (m_cachedDevices[i].address == preferred) defaultIndex = (int)i;
 
         // Prefer paired device that looks like an Android phone / mobile device
         std::wstring lowerName = displayName;
@@ -777,7 +620,7 @@ void MainWindow::UpdateTrayTooltip() {
 
     std::wstring tip = L"Lapdroid - ";
     if (m_btManager->IsConnected()) {
-        tip += L"Connected (" + m_btManager->GetConnectedDeviceName() + L")";
+        tip += std::wstring(m_grant == 1 ? L"Phone → PC (" : m_grant == 2 ? L"Tablet (" : m_inputCapture->IsCapturing() ? L"PC → Phone (" : L"Connected (") + m_btManager->GetConnectedDeviceName() + L")";
     } else if (m_btManager->GetStatus() == ConnectionStatus::Listening) {
         tip += L"Listening for Android Phone...";
     } else if (m_btManager->GetStatus() == ConnectionStatus::Connecting) {
@@ -810,27 +653,22 @@ void MainWindow::ShowTrayMenu() {
     InsertMenuW(hMenu, -1, MF_BYPOSITION | MF_SEPARATOR, 0, NULL);
 
     if (m_btManager->IsConnected()) {
-        InsertMenuW(hMenu, -1, MF_BYPOSITION | MF_STRING, IDM_TRAY_DISCONNECT, L"Disconnect Bluetooth");
-    } else if (m_btManager->GetStatus() == ConnectionStatus::Listening) {
-        InsertMenuW(hMenu, -1, MF_BYPOSITION | MF_STRING, IDM_TRAY_DISCONNECT, L"Stop Bluetooth Server");
+        InsertMenuW(hMenu, -1, MF_BYPOSITION | (m_phoneAllowed ? 0 : MF_GRAYED), IDC_BTN_TOGGLE_CAPTURE, L"Control phone");
+        InsertMenuW(hMenu, -1, MF_BYPOSITION, IDC_ALLOW_PC_INPUT, L"Allow phone to control PC");
+        InsertMenuW(hMenu, -1, MF_BYPOSITION, IDC_TABLET, L"Allow graphics tablet");
+        InsertMenuW(hMenu, -1, MF_BYPOSITION, IDC_STOP_INPUT, L"Stop control");
+        InsertMenuW(hMenu, -1, MF_BYPOSITION, IDM_TRAY_DISCONNECT, L"Disconnect");
     } else {
-        InsertMenuW(hMenu, -1, MF_BYPOSITION | MF_STRING, IDM_TRAY_CONNECT, L"Start Bluetooth Server");
-        InsertMenuW(hMenu, -1, MF_BYPOSITION | MF_STRING, IDM_TRAY_CONNECT_DEVICE, L"Connect to Selected Device");
+        InsertMenuW(hMenu, -1, MF_BYPOSITION, IDC_BTN_CONNECT,
+                    m_btManager->GetStatus() == ConnectionStatus::Listening ||
+                    m_btManager->GetStatus() == ConnectionStatus::Connecting ? L"Cancel connection" : L"Connect");
     }
-
-    InsertMenuW(hMenu, -1, MF_BYPOSITION | MF_STRING, IDM_TRAY_RESTART, L"Restart Connection / Server");
     InsertMenuW(hMenu, -1, MF_BYPOSITION | MF_SEPARATOR, 0, NULL);
-
-    UINT captureFlags = MF_BYPOSITION | MF_STRING;
-    if (m_inputCapture->IsCapturing()) {
-        captureFlags |= MF_CHECKED;
-    }
-    InsertMenuW(hMenu, -1, captureFlags, IDM_TRAY_TOGGLE_CAPTURE, L"Toggle Input Capture (F12)");
-
-    InsertMenuW(hMenu, -1, MF_BYPOSITION | MF_SEPARATOR, 0, NULL);
+    if (m_phoneAllowed && !m_grant) {
     InsertMenuW(hMenu, -1, MF_BYPOSITION | MF_STRING, IDM_TRAY_HOME, L"Phone: Home");
     InsertMenuW(hMenu, -1, MF_BYPOSITION | MF_STRING, IDM_TRAY_BACK, L"Phone: Back");
     InsertMenuW(hMenu, -1, MF_BYPOSITION | MF_STRING, IDM_TRAY_RECENTS, L"Phone: Recent Apps");
+    }
 
     InsertMenuW(hMenu, -1, MF_BYPOSITION | MF_SEPARATOR, 0, NULL);
     InsertMenuW(hMenu, -1, MF_BYPOSITION | MF_STRING, IDM_TRAY_EXIT, L"Exit Lapdroid");
@@ -849,18 +687,17 @@ void MainWindow::OnModeChanged() {
     bool isServer = (Button_GetCheck(m_hRadioServer) == BST_CHECKED);
     LOG_INFO(L"UI", isServer ? L"Mode changed to Server Mode (listening)" : L"Mode changed to Client Mode (connecting)");
 
-    EnableWindow(m_hComboDevices, !isServer);
-    EnableWindow(m_hBtnRefresh, !isServer);
-
-    if (m_btManager->IsConnected()) {
-        Button_SetText(m_hBtnConnect, L"Disconnect");
-    } else if (m_btManager->GetStatus() == ConnectionStatus::Listening) {
-        Button_SetText(m_hBtnConnect, L"Stop Server");
-    } else if (m_btManager->GetStatus() == ConnectionStatus::Connecting) {
-        Button_SetText(m_hBtnConnect, L"Cancel Connection");
-    } else {
-        Button_SetText(m_hBtnConnect, isServer ? L"Start Bluetooth Server" : L"Connect to Selected Device");
+    auto status = m_btManager->GetStatus();
+    bool idle = status == ConnectionStatus::Disconnected || status == ConnectionStatus::Error;
+    EnableWindow(m_hRadioServer, idle);
+    EnableWindow(m_hRadioClient, idle);
+    for (HWND h : {m_hComboDevices, m_hBtnRefresh}) {
+        ShowWindow(h, !isServer && m_selectedTab == 0 ? SW_SHOW : SW_HIDE);
+        EnableWindow(h, idle);
     }
+    Button_SetText(m_hBtnConnect, idle ? L"Connect" : m_btManager->IsConnected() ? L"Disconnect" : L"Cancel");
+    Layout();
+    RefreshDirection();
 }
 
 void MainWindow::OnConnectButtonClicked() {
@@ -877,12 +714,13 @@ void MainWindow::OnConnectButtonClicked() {
     if (isServer) {
         LOG_INFO(L"UI", L"User requested Start Server");
         m_btManager->StartServer();
-        Button_SetText(m_hBtnConnect, L"Stop Server");
+        OnModeChanged();
     } else {
         int sel = ComboBox_GetCurSel(m_hComboDevices);
         if (sel >= 0 && sel < (int)m_cachedDevices.size()) {
             BTH_ADDR addr = m_cachedDevices[sel].address;
             LOG_INFO(L"UI", L"User requested Connect to " + m_cachedDevices[sel].name + L" [" + m_cachedDevices[sel].addressStr + L"]");
+            Remember(L"Phone", addr);
             m_btManager->ConnectToDevice(addr);
             Button_SetText(m_hBtnConnect, L"Cancel / Disconnect");
         } else {
@@ -891,11 +729,69 @@ void MainWindow::OnConnectButtonClicked() {
     }
 }
 
+void MainWindow::Revoke() {
+    std::lock_guard<std::mutex> lock(m_gate);
+    m_grant = 0;
+    m_pcInput.enable(false);
+    m_stylusInjector.Release();
+}
+
+void MainWindow::SelectDirection(int mode) {
+    if (!m_btManager->IsConnected()) return;
+    if (m_inputCapture->IsCapturing()) m_inputCapture->StopCapture();
+    Revoke();
+    if (mode == 3 && !m_phoneAllowed) {
+        ShowTrayNotification(L"Phone permission needed", L"Select Control phone on Android and allow this PC.");
+        mode = 0;
+    }
+    BYTE grant = mode == 3 ? 0 : mode;
+    if (mode == 1 || mode == 2) {
+        std::lock_guard<std::mutex> lock(m_gate);
+        m_pcInput.enable(mode == 1);
+        m_grant = mode;
+    }
+    if (!m_btManager->SendPacket(MSG_PC_ENABLED, &grant, 1)) Revoke();
+    else if (mode == 3 && m_phoneAllowed) m_inputCapture->StartCapture();
+    RefreshDirection();
+}
+
+void MainWindow::RefreshDirection() {
+    bool linked = m_btManager->IsConnected();
+    bool capture = m_inputCapture->IsCapturing();
+    int mode = m_grant;
+    EnableWindow(m_allowPc, linked);
+    EnableWindow(m_tablet, linked);
+    EnableWindow(m_hBtnToggleCapture, linked && m_phoneAllowed);
+    EnableWindow(m_stop, linked && (mode || capture));
+    for (HWND h : {m_hBtnBack, m_hBtnHome, m_hBtnRecents, m_hBtnNotif, m_hBtnLock,
+                   m_hBtnVolDown, m_hBtnVolUp, m_hBtnMute, m_hBtnPlay, m_hBtnScreenshot})
+        EnableWindow(h, linked && m_phoneAllowed && !mode);
+    Static_SetText(m_help, !linked ? (Button_GetCheck(m_hRadioServer)
+        ? L"Choose Connect here. Then open Lapdroid on Android, select this PC and connect."
+        : L"Choose Server in Android Advanced settings. Select your paired phone here and connect.")
+        : capture ? L"PC → Phone    ·    Press F12 to return control to Windows."
+        : mode == 1 ? L"Phone → PC    ·    Open Control PC on Android. Stop control revokes access."
+        : mode == 2 ? (m_stylusInjector.IsPenDeviceActive() ? L"Windows Ink    ·    Open Graphics tablet on Android to draw." : L"Mouse fallback    ·    Open Graphics tablet on Android to draw.")
+        : m_phoneAllowed ? L"Ready. Choose Control phone or press F12 here. PC and tablet access last for this connection."
+        : L"Choose Control phone on Android to enable capture. Control PC or Graphics tablet grants this phone access to Windows.");
+    for (HWND h : {m_allowPc, m_tablet, m_hBtnToggleCapture}) InvalidateRect(h, NULL, TRUE);
+    UpdateTrayTooltip();
+}
+
+void MainWindow::Ping() {
+    if (!m_btManager->IsConnected()) return;
+    if (m_ping) Static_SetText(m_metrics, L"Waiting for phone…");
+    m_ping = GetTickCount64();
+    m_btManager->SendPacket(MSG_PING, &m_ping, sizeof(m_ping));
+}
+
 void MainWindow::OnToggleCaptureClicked() {
-    m_inputCapture->ToggleCapture();
+    if (m_phoneAllowed || m_inputCapture->IsCapturing())
+        SelectDirection(m_inputCapture->IsCapturing() ? 0 : 3);
 }
 
 void MainWindow::OnSendAction(uint8_t action) {
+    if (!m_phoneAllowed || m_grant) return;
     if (!m_btManager->IsConnected()) {
         MessageBoxW(m_hWnd, L"Bluetooth is not connected to Android phone.", L"Not Connected", MB_OK | MB_ICONINFORMATION);
         return;
@@ -908,29 +804,17 @@ void MainWindow::OnSendAction(uint8_t action) {
 }
 
 void MainWindow::UpdateStatusUI(ConnectionStatus status, const std::wstring& msg) {
-    std::wstring displayText = L"Status: " + msg;
-    Static_SetText(m_hStatusText, displayText.c_str());
-
-    if (status == ConnectionStatus::Connected) {
-        Button_SetText(m_hBtnConnect, L"Disconnect");
-        ShowTrayNotification(L"Connected to Android Phone", L"Bluetooth input link established. Press F12 to capture input.");
-    } else if (status == ConnectionStatus::Listening) {
-        Button_SetText(m_hBtnConnect, L"Stop Server");
-    } else if (status == ConnectionStatus::Connecting) {
-        Button_SetText(m_hBtnConnect, L"Cancel Connection");
-    } else {
-        OnModeChanged();
-    }
-    UpdateTrayTooltip();
+    if (status != ConnectionStatus::Connected || !m_phoneAllowed) m_inputCapture->StopCapture();
+    Static_SetText(m_hStatusText, msg.c_str());
+    Static_SetText(m_metrics, L"");
+    m_ping = 0;
+    if (status == ConnectionStatus::Connected) Ping();
+    OnModeChanged();
 }
 
 void MainWindow::UpdateCaptureUI(bool isCapturing) {
-    if (isCapturing) {
-        Button_SetText(m_hBtnToggleCapture, L"Capturing Active! Press F12 to Release Control");
-        ShowTrayNotification(L"Input Capture Active", L"Controlling Android phone. Press F12 to return cursor to Windows.");
-    } else {
-        Button_SetText(m_hBtnToggleCapture, L"Capture Input for Android Phone (Hotkey: F12)");
-    }
+    if (isCapturing) ShowTrayNotification(L"Controlling phone", L"Press F12 to release control.");
+    RefreshDirection();
 }
 
 LRESULT CALLBACK MainWindow::WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
@@ -970,115 +854,77 @@ LRESULT MainWindow::HandleMessage(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPa
         case WM_PAINT: {
             PAINTSTRUCT ps;
             HDC hdc = BeginPaint(hWnd, &ps);
-            DrawSegmentedTabs(hdc);
-            if (m_selectedTab == 0) {
-                DrawCards(hdc);
-            }
+            DrawCards(hdc);
             EndPaint(hWnd, &ps);
             return 0;
         }
-
-        case WM_LBUTTONDOWN: {
-            int x = GET_X_LPARAM(lParam);
-            int y = GET_Y_LPARAM(lParam);
-            int padX = 20;
-            int cardW = 504;
-            int tabY = 66;
-            int tabH = 34;
-
-            if (y >= tabY && y <= tabY + tabH && x >= padX && x <= padX + cardW) {
-                int tabWidth = (cardW - 8) / 2;
-                if (x <= padX + 3 + tabWidth) {
-                    if (m_selectedTab != 0) SwitchTab(0);
-                } else if (x >= padX + 3 + tabWidth + 2) {
-                    if (m_selectedTab != 1) SwitchTab(1);
-                }
-                return 0;
-            }
+        case WM_GETMINMAXINFO:
+            ((MINMAXINFO*)lParam)->ptMinTrackSize = {620, 646};
+            return 0;
+        case WM_SIZE:
+            if (wParam != SIZE_MINIMIZED) Layout();
+            return 0;
+        case WM_DRAWITEM: {
+            auto d = (DRAWITEMSTRUCT*)lParam;
+            if (d->CtlType != ODT_BUTTON) break;
+            bool tab = d->CtlID >= IDC_TAB_HOME && d->CtlID <= IDC_TAB_LOGS;
+            bool active = d->CtlID == IDC_BTN_CONNECT || (tab && d->CtlID == UINT(IDC_TAB_HOME+m_selectedTab))
+                || (d->hwndItem == m_allowPc && m_grant == 1)
+                || (d->hwndItem == m_tablet && m_grant == 2)
+                || (d->hwndItem == m_hBtnToggleCapture && m_inputCapture->IsCapturing());
+            HDC dc = d->hDC;
+            int saved = SaveDC(dc);
+            RECT r = d->rcItem;
+            FillRect(dc, &r, tab ? m_hBgBrush : m_hCardBrush);
+            SelectObject(dc, GetStockObject(DC_BRUSH));
+            SelectObject(dc, GetStockObject(NULL_PEN));
+            SetDCBrushColor(dc, active ? m_theme.accent : m_theme.inputBg);
+            if (d->itemState & ODS_SELECTED) InflateRect(&r, -2, -2);
+            RoundRect(dc, r.left, r.top, r.right, r.bottom, 12, 12);
+            SetBkMode(dc, TRANSPARENT);
+            SetTextColor(dc, active ? (m_isDark ? RGB(12,24,36) : RGB(255,255,255)) :
+                (d->itemState & ODS_DISABLED) ? m_theme.textMuted : m_theme.text);
+            SelectObject(dc, m_hFontBold);
+            wchar_t name[96];
+            GetWindowTextW(d->hwndItem, name, 96);
+            DrawTextW(dc, name, -1, &r, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+            if (d->itemState & ODS_FOCUS) { InflateRect(&r, -4, -4); DrawFocusRect(dc, &r); }
+            RestoreDC(dc, saved);
+            return TRUE;
+        }
+        case WM_TIMER:
+            if (wParam == 1) Ping();
+            return 0;
+        case WM_APP + 22: {
+            if (!m_ping || (ULONGLONG)lParam != m_ping || !m_btManager->IsConnected()) break;
+            auto metrics = (wParam <= 100 ? L"Phone  " + std::to_wstring(wParam) + L"%     ·     " : L"")
+                + std::to_wstring(GetTickCount64() - m_ping) + L" ms round trip";
+            Static_SetText(m_metrics, metrics.c_str());
+            m_ping = 0;
             break;
         }
-
-        case WM_MOUSEMOVE: {
-            int x = GET_X_LPARAM(lParam);
-            int y = GET_Y_LPARAM(lParam);
-            int padX = 20;
-            int cardW = 504;
-            int tabY = 66;
-            int tabH = 34;
-
-            int newHover = -1;
-            if (y >= tabY && y <= tabY + tabH && x >= padX && x <= padX + cardW) {
-                int tabWidth = (cardW - 8) / 2;
-                if (x <= padX + 3 + tabWidth) newHover = 0;
-                else if (x >= padX + 3 + tabWidth + 2) newHover = 1;
-            }
-
-            if (newHover != m_hoverTab) {
-                m_hoverTab = newHover;
-                RECT rcTabs = { padX, tabY, padX + cardW, tabY + tabH };
-                InvalidateRect(hWnd, &rcTabs, FALSE);
-
-                TRACKMOUSEEVENT tme;
-                tme.cbSize = sizeof(TRACKMOUSEEVENT);
-                tme.dwFlags = TME_LEAVE;
-                tme.hwndTrack = hWnd;
-                TrackMouseEvent(&tme);
-            }
+        case WM_APP + 23:
+            if (!m_phoneAllowed) m_inputCapture->StopCapture();
+            RefreshDirection();
             break;
-        }
-
-        case WM_MOUSELEAVE: {
-            if (m_hoverTab != -1) {
-                m_hoverTab = -1;
-                int padX = 20;
-                int cardW = 504;
-                RECT rcTabs = { padX, 66, padX + cardW, 66 + 34 };
-                InvalidateRect(hWnd, &rcTabs, FALSE);
-            }
-            break;
-        }
-
-        case WM_SETCURSOR: {
-            POINT pt;
-            GetCursorPos(&pt);
-            ScreenToClient(hWnd, &pt);
-            int padX = 20;
-            int cardW = 504;
-            if (pt.y >= 66 && pt.y <= 100 && pt.x >= padX && pt.x <= padX + cardW) {
-                SetCursor(LoadCursor(NULL, IDC_HAND));
-                return TRUE;
-            }
-            break;
-        }
 
         case WM_COMMAND: {
             int wmId = LOWORD(wParam);
             int wmEvent = HIWORD(wParam);
 
             switch (wmId) {
-                case IDC_RADIO_SERVER:
-                case IDC_RADIO_CLIENT:
+                case IDC_TAB_HOME: case IDC_TAB_SETTINGS: case IDC_TAB_LOGS:
+                    SwitchTab(wmId - IDC_TAB_HOME);
+                    break;
+                case IDC_PAIR:
+                    ShellExecuteW(m_hWnd, L"open", L"ms-settings:bluetooth", NULL, NULL, SW_SHOWNORMAL);
+                    break;
+                case IDC_RADIO_SERVER: case IDC_RADIO_CLIENT:
                     if (wmEvent == BN_CLICKED) {
+                        Remember(L"Client", wmId == IDC_RADIO_CLIENT);
                         OnModeChanged();
                     }
                     break;
-
-                case IDC_LABEL_RADIO_SERVER:
-                    if (wmEvent == STN_CLICKED) {
-                        Button_SetCheck(m_hRadioServer, BST_CHECKED);
-                        Button_SetCheck(m_hRadioClient, BST_UNCHECKED);
-                        OnModeChanged();
-                    }
-                    break;
-
-                case IDC_LABEL_RADIO_CLIENT:
-                    if (wmEvent == STN_CLICKED) {
-                        Button_SetCheck(m_hRadioClient, BST_CHECKED);
-                        Button_SetCheck(m_hRadioServer, BST_UNCHECKED);
-                        OnModeChanged();
-                    }
-                    break;
-
                 case IDC_BTN_REFRESH:
                     RefreshDeviceList();
                     break;
@@ -1087,6 +933,9 @@ LRESULT MainWindow::HandleMessage(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPa
                     OnConnectButtonClicked();
                     break;
 
+                case IDC_ALLOW_PC_INPUT: SelectDirection(m_grant == 1 ? 0 : 1); break;
+                case IDC_TABLET: SelectDirection(m_grant == 2 ? 0 : 2); break;
+                case IDC_STOP_INPUT: SelectDirection(0); break;
                 case IDC_BTN_TOGGLE_CAPTURE:
                     OnToggleCaptureClicked();
                     break;
@@ -1127,44 +976,8 @@ LRESULT MainWindow::HandleMessage(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPa
                     SetForegroundWindow(m_hWnd);
                     break;
 
-                case IDM_TRAY_TOGGLE_CAPTURE:
-                    m_inputCapture->ToggleCapture();
-                    break;
-
-                case IDM_TRAY_CONNECT:
-                    if (m_btManager->GetStatus() != ConnectionStatus::Listening && !m_btManager->IsConnected()) {
-                        m_btManager->StartServer();
-                    }
-                    OnModeChanged();
-                    break;
-
-                case IDM_TRAY_CONNECT_DEVICE: {
-                    int sel = ComboBox_GetCurSel(m_hComboDevices);
-                    if (sel >= 0 && sel < (int)m_cachedDevices.size()) {
-                        m_btManager->ConnectToDevice(m_cachedDevices[sel].address);
-                    } else {
-                        ShowWindow(m_hWnd, SW_RESTORE);
-                        SetForegroundWindow(m_hWnd);
-                    }
-                    break;
-                }
-
                 case IDM_TRAY_DISCONNECT:
                     m_btManager->Disconnect();
-                    OnModeChanged();
-                    break;
-
-                case IDM_TRAY_RESTART:
-                    m_btManager->Disconnect();
-                    Sleep(100);
-                    if (Button_GetCheck(m_hRadioServer) == BST_CHECKED) {
-                        m_btManager->StartServer();
-                    } else {
-                        int sel = ComboBox_GetCurSel(m_hComboDevices);
-                        if (sel >= 0 && sel < (int)m_cachedDevices.size()) {
-                            m_btManager->ConnectToDevice(m_cachedDevices[sel].address);
-                        }
-                    }
                     OnModeChanged();
                     break;
 
@@ -1184,6 +997,7 @@ LRESULT MainWindow::HandleMessage(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPa
         case WM_HSCROLL: {
             if ((HWND)lParam == m_hSliderSensitivity) {
                 int pos = (int)SendMessageW(m_hSliderSensitivity, TBM_GETPOS, 0, 0);
+                if (LOWORD(wParam) == TB_ENDTRACK) Remember(L"Sensitivity", pos);
                 float sens = (float)pos / 10.0f;
                 m_inputCapture->SetSensitivity(sens);
 
@@ -1215,7 +1029,7 @@ LRESULT MainWindow::HandleMessage(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPa
         }
 
         case WM_APP_LOG_MESSAGE: {
-            UpdateLogView();
+            if (m_selectedTab == 2) UpdateLogView();
             break;
         }
 
@@ -1244,7 +1058,7 @@ LRESULT MainWindow::HandleMessage(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPa
                     SetTextColor(hdcStatic, m_theme.textMuted);
                 }
             } else if (hCtrl == m_hLabelStylusStatus) {
-                SetTextColor(hdcStatic, m_stylusInjector.IsPenDeviceActive() ? m_theme.statusSuccess : m_theme.textMuted);
+                SetTextColor(hdcStatic, m_theme.text);
             } else if (hCtrl == m_hCheckEnableLogging) {
                 SetTextColor(hdcStatic, m_theme.text);
                 return (INT_PTR)m_hBgBrush;
@@ -1257,7 +1071,7 @@ LRESULT MainWindow::HandleMessage(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPa
             POINT pt = { rc.left, rc.top };
             ScreenToClient(hWnd, &pt);
 
-            if (m_selectedTab == 0 && pt.y >= 106) {
+            if (pt.y >= 82) {
                 return (INT_PTR)m_hCardBrush;
             }
             return (INT_PTR)m_hBgBrush;
@@ -1306,6 +1120,8 @@ LRESULT MainWindow::HandleMessage(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPa
         }
 
         case WM_DESTROY: {
+            KillTimer(hWnd, 1);
+            Revoke();
             RemoveTrayIcon();
             PostQuitMessage(0);
             return 0;
