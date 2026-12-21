@@ -11,6 +11,14 @@ final class PcCommands {
         send.accept(Protocol.packet(Protocol.MSG_PC_CHORD, (byte) vk, (byte) modifiers));
     }
 
+    void pen(byte action, byte flags, int x, int y, int pressure, int tilt) {
+        send.accept(Protocol.createStylusPacket(action, flags, x, y, pressure, tilt, 0));
+    }
+
+    void holdTools(int mask) {
+        send.accept(Protocol.packet(Protocol.MSG_PC_TOOL_KEYS, (byte)mask));
+    }
+
     void button(int id, boolean down) {
         send.accept(Protocol.packet(Protocol.MSG_MOUSE_BUTTON, (byte) id,
                 down ? Protocol.STATE_DOWN : Protocol.STATE_UP));

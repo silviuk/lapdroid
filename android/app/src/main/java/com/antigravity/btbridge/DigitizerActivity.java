@@ -1,6 +1,5 @@
 package com.antigravity.btbridge;
 
-import android.app.Activity;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
@@ -10,7 +9,7 @@ import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.TextView;
 
-public class DigitizerActivity extends Activity {
+public class DigitizerActivity extends ThemedActivity {
 
     private DigitizerView mDigitizerView;
     private Button mBtnBack;
@@ -88,10 +87,10 @@ public class DigitizerActivity extends Activity {
         boolean connected = service != null && service.tabletAllowed();
         if (connected) {
             mTvConnectionPill.setText("● Connected to PC");
-            mTvConnectionPill.setTextColor(0xFF9ECE6A);
+            mTvConnectionPill.setTextColor(getColor(R.color.m3_success));
         } else {
             mTvConnectionPill.setText("○ Select Graphics tablet in Windows");
-            mTvConnectionPill.setTextColor(0xFFF7768E);
+            mTvConnectionPill.setTextColor(getColor(R.color.m3_error));
         }
     }
 

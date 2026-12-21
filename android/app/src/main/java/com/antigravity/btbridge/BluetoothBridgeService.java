@@ -36,7 +36,7 @@ public class BluetoothBridgeService extends Service {
     private BluetoothAdapter mBluetoothAdapter;
     private AcceptThread mAcceptThread;
     private volatile ConnectedThread mConnectedThread;
-    private CursorOverlayView mCursorOverlay;
+    private volatile CursorOverlayView mCursorOverlay;
 
     private volatile boolean mIsConnected = false;
     private boolean mIsRunning = false;
@@ -55,15 +55,37 @@ public class BluetoothBridgeService extends Service {
 
     boolean tabletAllowed() {
         ConnectedThread ct = mConnectedThread;
-        return mIsConnected && ct != null && ct.access.is(InputAccess.TABLET);
+        return mIsConnected && ct != null && ct.access.allows(InputAccess.TABLET);
+    }
+
+    private void endPhoneControl() {
+        CursorOverlayView cursor = mCursorOverlay;
+        mCursorOverlay = null;
+        if (cursor != null) cursor.hide();
+        InputAccessibilityService service = InputAccessibilityService.getInstance();
+        if (service != null) service.setControlActive(false);
     }
 
     void allowPhone(boolean allow) {
         ConnectedThread ct = mConnectedThread;
         if (!mIsConnected || ct == null) return;
-        if (!ct.access.confirmPhone(allow)) return;
+        if (allow) {
+            InputAccessibilityService service = InputAccessibilityService.getInstance();
+            if (service == null || phoneAllowed()) return;
+            CursorOverlayView cursor = new CursorOverlayView(service);
+            if (!cursor.show()) {
+                android.widget.Toast.makeText(this, "Pointer unavailable. Reopen Lapdroid Accessibility settings.", android.widget.Toast.LENGTH_LONG).show();
+                return;
+            }
+            mCursorOverlay = cursor;
+            service.setControlActive(true);
+        }
+        if (ct != mConnectedThread || !ct.access.confirmPhone(allow)) {
+            if (allow) endPhoneControl();
+            return;
+        }
+        if (!allow) endPhoneControl();
         ct.enqueue(Protocol.packet(Protocol.MSG_DEVICE_INFO, (byte)(allow ? 1 : 0)));
-        if (allow && mCursorOverlay != null) mCursorOverlay.show();
         publish();
     }
 
@@ -75,7 +97,7 @@ public class BluetoothBridgeService extends Service {
     private void publish() {
         mMainHandler.post(() -> {
             if (mIsExiting) return;
-            if (!phoneAllowed() && mCursorOverlay != null) mCursorOverlay.hide();
+            if (!phoneAllowed()) endPhoneControl();
             String label = phoneAllowed() ? statusText + " · Phone control allowed" : statusText;
             if (mStatusListener != null) mStatusListener.onStatusChanged(label, mIsConnected);
             updateNotification(label);
@@ -126,7 +148,7 @@ public class BluetoothBridgeService extends Service {
         ConnectedThread ct = mConnectedThread;
         if (ct == null || !mIsConnected) return false;
         int epoch = ct.access.generation();
-        if (ct.access.is(InputAccess.TABLET)) {
+        if (ct.access.allows(InputAccess.TABLET)) {
             byte[] packet = Protocol.createStylusPacket(action, flags, normX, normY, pressure, tiltX, tiltY);
             return ct.enqueue(packet, epoch);
         }
@@ -173,7 +195,6 @@ public class BluetoothBridgeService extends Service {
             e.printStackTrace();
         }
 
-        mCursorOverlay = new CursorOverlayView(this);
         mIsServerMode = getSharedPreferences("link", MODE_PRIVATE).getBoolean("server", false);
         resumeBridge();
     }
@@ -228,9 +249,7 @@ public class BluetoothBridgeService extends Service {
             mAcceptThread.cancel();
             mAcceptThread = null;
         }
-        if (mCursorOverlay != null) {
-            mCursorOverlay.hide();
-        }
+        endPhoneControl();
         mIsRunning = false;
         notifyStatus("Stopped", false);
     }
@@ -271,10 +290,7 @@ public class BluetoothBridgeService extends Service {
             mAcceptThread.cancel();
             mAcceptThread = null;
         }
-        if (mCursorOverlay != null) {
-            mCursorOverlay.hide();
-            mCursorOverlay = null;
-        }
+        endPhoneControl();
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             stopForeground(STOP_FOREGROUND_REMOVE);
@@ -547,7 +563,7 @@ public class BluetoothBridgeService extends Service {
                 if (access.fromWindows(bytes[start]))
                     enqueue(Protocol.packet(Protocol.MSG_DEVICE_INFO, (byte)0));
                 int epoch = access.generation();
-                session = access.is(InputAccess.PC) ? new PcSession() {
+                session = access.allows(InputAccess.PC) ? new PcSession() {
                     public boolean send(byte[] packet) {
                         return this == pcSession() && enqueue(packet, epoch);
                     }
@@ -643,15 +659,17 @@ public class BluetoothBridgeService extends Service {
     }
 
     private void handlePacket(byte type, byte[] payload, int offset, int length) {
+        CursorOverlayView cursor = mCursorOverlay;
+        if (cursor == null || !phoneAllowed()) return;
         ByteBuffer bb = ByteBuffer.wrap(payload, offset, length);
         bb.order(ByteOrder.LITTLE_ENDIAN);
 
         switch (type) {
             case Protocol.MSG_MOUSE_MOVE: {
-                if (length >= 4 && mCursorOverlay != null) {
+                if (length >= 4) {
                     short dx = bb.getShort();
                     short dy = bb.getShort();
-                    mCursorOverlay.moveDelta(dx, dy);
+                    cursor.moveDelta(dx, dy);
                 }
                 break;
             }
@@ -661,8 +679,8 @@ public class BluetoothBridgeService extends Service {
                     byte button = bb.get();
                     byte state = bb.get();
 
-                    float cx = (mCursorOverlay != null) ? mCursorOverlay.getCursorX() : 540f;
-                    float cy = (mCursorOverlay != null) ? mCursorOverlay.getCursorY() : 1200f;
+                    float cx = cursor.getCursorX();
+                    float cy = cursor.getCursorY();
                     InputAccessibilityService accessService = InputAccessibilityService.getInstance();
 
                     AppLogger.d("BT-Bridge", "Mouse button: btn=" + button + " state=" + state + " at (" + cx + "," + cy + ")");
@@ -692,10 +710,10 @@ public class BluetoothBridgeService extends Service {
             }
 
             case Protocol.MSG_MOUSE_WHEEL: {
-                if (length >= 4 && mCursorOverlay != null) {
+                if (length >= 4) {
                     short deltaY = bb.getShort();
-                    float cx = mCursorOverlay.getCursorX();
-                    float cy = mCursorOverlay.getCursorY();
+                    float cx = cursor.getCursorX();
+                    float cy = cursor.getCursorY();
                     InputAccessibilityService accessService = InputAccessibilityService.getInstance();
                     if (accessService != null) {
                         accessService.dispatchScroll(cx, cy, deltaY);
@@ -903,7 +921,7 @@ public class BluetoothBridgeService extends Service {
                             final char finalCh = unicodeChar;
                             final byte finalMod = modifiers;
                             mMainHandler.post(() -> {
-                                if (mStatusListener != null && phoneAllowed())
+                                if (mStatusListener != null && phoneAllowed() && cursor == mCursorOverlay)
                                     mStatusListener.onKeyInputReceived(finalKc, finalCh, finalMod);
                             });
                         }
@@ -1022,7 +1040,7 @@ public class BluetoothBridgeService extends Service {
         observers.clear();
         if (mAcceptThread != null) mAcceptThread.cancel();
         if (mConnectedThread != null) mConnectedThread.cancel();
-        if (mCursorOverlay != null) mCursorOverlay.hide();
+        endPhoneControl();
         super.onDestroy();
     }
 }

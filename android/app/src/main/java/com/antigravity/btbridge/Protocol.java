@@ -37,6 +37,8 @@ public class Protocol {
         return frame;
     }
 
+    public static final byte MSG_PC_TOOL_KEYS = 0x54;
+
     // Stylus Actions
     public static final byte STYLUS_HOVER      = 0x00;
     public static final byte STYLUS_DOWN       = 0x01;

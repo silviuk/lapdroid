@@ -21,7 +21,7 @@ cp "$main/res/drawable"/{m3_btn_tonal,m3_btn_filled_primary,m3_btn_outlined,m3_c
 "$tools/aapt2" link -I "$jar" --manifest "$remote/AndroidManifest.xml" \
     --custom-package com.antigravity.btbridge --java "$work/gen" -o "$work/base.apk" "$work/res.zip"
 javac --release 11 -cp "$jar" -d "$work/obj" "$work/gen/$pkg/R.java" \
-    "$main/java/$pkg"/{Protocol,PcActivity,PcPad,PcCommands,PcEditor,DigitizerView,DigitizerActivity}.java \
+    "$main/java/$pkg"/{Protocol,PeerSearch,ThemedActivity,InputAccess,CombinedPad,TouchRouter,PcActivity,PcPad,PcCommands,PcEditor,DigitizerView,DigitizerActivity}.java \
     "$remote/java/$pkg"/{BluetoothBridgeService,RemoteActivity}.java
 "$tools/d8" --min-api 26 --lib "$jar" --output "$work" "$work/obj/$pkg"/*.class
 zip -qj "$work/base.apk" "$work/classes.dex"

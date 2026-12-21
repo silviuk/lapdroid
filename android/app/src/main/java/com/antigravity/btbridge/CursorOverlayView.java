@@ -6,14 +6,11 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.Point;
-import android.os.Build;
-import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
 
 public class CursorOverlayView extends View {
-    private final Context mContext;
     private final WindowManager mWindowManager;
     private final WindowManager.LayoutParams mParams;
     private final Paint mPaintPointer;
@@ -26,9 +23,8 @@ public class CursorOverlayView extends View {
     private int mScreenHeight = 2400;
     private boolean mIsAttached = false;
 
-    public CursorOverlayView(Context context) {
+    public CursorOverlayView(InputAccessibilityService context) {
         super(context);
-        mContext = context;
         mWindowManager = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
 
         Point size = new Point();
@@ -42,13 +38,9 @@ public class CursorOverlayView extends View {
             } catch (Exception ignored) {}
         }
 
-        int overlayType = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-                ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-                : WindowManager.LayoutParams.TYPE_PHONE;
-
         mParams = new WindowManager.LayoutParams(
                 64, 64,
-                overlayType,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                         | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
@@ -80,15 +72,8 @@ public class CursorOverlayView extends View {
         mPointerPath.close();
     }
 
-    public synchronized void show() {
-        if (mIsAttached || mWindowManager == null) return;
-
-        // Defensive check: only attempt addView if overlay permission is granted
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            if (!Settings.canDrawOverlays(mContext)) {
-                return; // Do not crash if permission not yet granted
-            }
-        }
+    public synchronized boolean show() {
+        if (mIsAttached || mWindowManager == null) return mIsAttached;
 
         try {
             mWindowManager.addView(this, mParams);
@@ -96,6 +81,7 @@ public class CursorOverlayView extends View {
         } catch (Exception e) {
             mIsAttached = false;
         }
+        return mIsAttached;
     }
 
     public synchronized void hide() {

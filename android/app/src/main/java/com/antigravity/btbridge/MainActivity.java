@@ -1,7 +1,6 @@
 package com.antigravity.btbridge;
 
 import android.Manifest;
-import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.NotificationManager;
 import android.bluetooth.BluetoothAdapter;
@@ -36,9 +35,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
-public class MainActivity extends Activity implements BluetoothBridgeService.StatusListener, AppLogger.LogListener {
+public class MainActivity extends ThemedActivity implements BluetoothBridgeService.StatusListener, AppLogger.LogListener {
     private static final int REQUEST_PERMS = 101;
-    private static final int REQUEST_OVERLAY_PERM = 102;
 
     // Tabs
     private Button mBtnTabControls;
@@ -74,10 +72,8 @@ public class MainActivity extends Activity implements BluetoothBridgeService.Sta
 
     // Permissions (in Setup & About Tab)
     private TextView mTvPermBt;
-    private TextView mTvPermOverlay;
     private TextView mTvPermAccess;
     private Button mBtnGrantBt;
-    private Button mBtnGrantOverlay;
     private Button mBtnGrantAccess;
     private EditText mEtTestInput;
 
@@ -121,6 +117,7 @@ public class MainActivity extends Activity implements BluetoothBridgeService.Sta
             mBound = true;
             mService.setServerMode(mIsServerMode);
             mService.setStatusListener(MainActivity.this);
+            renderDirection();
             updateActionButtons(mService.isRunning());
             AppLogger.i("MainActivity", "Connected to BluetoothBridgeService");
         }
@@ -178,10 +175,8 @@ public class MainActivity extends Activity implements BluetoothBridgeService.Sta
 
         // Bind permissions & test input
         mTvPermBt = findViewById(R.id.tv_perm_bt);
-        mTvPermOverlay = findViewById(R.id.tv_perm_overlay);
         mTvPermAccess = findViewById(R.id.tv_perm_access);
         mBtnGrantBt = findViewById(R.id.btn_grant_bt);
-        mBtnGrantOverlay = findViewById(R.id.btn_grant_overlay);
         mBtnGrantAccess = findViewById(R.id.btn_grant_access);
         mEtTestInput = findViewById(R.id.et_test_input);
 
@@ -220,6 +215,8 @@ public class MainActivity extends Activity implements BluetoothBridgeService.Sta
 
         // Tab switcher (M3 Segmented Pill Tabs)
         mBtnTabControls.setOnClickListener(v -> switchTab(0));
+        bindTheme(findViewById(R.id.btn_theme));
+        if (savedInstanceState != null) switchTab(savedInstanceState.getInt("activeTab", 0));
         mBtnTabSetup.setOnClickListener(v -> switchTab(1));
         mBtnTabLogs.setOnClickListener(v -> switchTab(2));
 
@@ -231,6 +228,12 @@ public class MainActivity extends Activity implements BluetoothBridgeService.Sta
         mDeviceAdapter = new ArrayAdapter<>(this, R.layout.m3_spinner_item);
         mDeviceAdapter.setDropDownViewResource(R.layout.m3_spinner_dropdown_item);
         mSpPairedDevices.setAdapter(mDeviceAdapter);
+        filter = findViewById(R.id.lapdroid_only);
+        filter.setChecked(link.getBoolean("lapdroidOnly", true));
+        filter.setOnCheckedChangeListener((button, checked) -> {
+            link.edit().putBoolean("lapdroidOnly", checked).apply();
+            refreshPairedDevices();
+        });
         findViewById(R.id.btn_pair).setOnClickListener(v -> {
             if (mIsConnected && mService != null) {
                 mService.disconnect();
@@ -239,7 +242,22 @@ public class MainActivity extends Activity implements BluetoothBridgeService.Sta
             else startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS));
         });
         setServerMode(link.getBoolean("server", false));
-        mBtnRefreshDevices.setOnClickListener(v -> refreshPairedDevices());
+        mBtnRefreshDevices.setOnClickListener(v -> {
+            if (search.running()) {
+                search.cancel();
+                if (mPairedDeviceList.isEmpty()) {
+                    mDeviceAdapter.clear();
+                    mDeviceAdapter.add("Search stopped");
+                }
+                renderDirection();
+            } else refreshPairedDevices();
+        });
+        findViewById(R.id.btn_pc_id).setOnClickListener(v -> enterPcId(target -> {
+            if (mService == null || !mBound || mService.connecting() || mIsConnected) return;
+            search.cancel();
+            link.edit().putString("last", target.getAddress()).apply();
+            mService.connectToDevice(target);
+        }));
 
         // Client Connect / Disconnect button
         mBtnConnectClient.setOnClickListener(v -> {
@@ -253,6 +271,7 @@ public class MainActivity extends Activity implements BluetoothBridgeService.Sta
                     BluetoothDevice targetDev = mPairedDeviceList.get(pos);
                     if (mBound && mService != null) {
                         link.edit().putString("last", targetDev.getAddress()).apply();
+                        search.cancel();
                         mService.connectToDevice(targetDev);
                     } else if (hasBluetoothPermissions()) {
                         startBridgeServiceSafe();
@@ -319,7 +338,16 @@ public class MainActivity extends Activity implements BluetoothBridgeService.Sta
 
         // Permission buttons
         mBtnGrantBt.setOnClickListener(v -> requestMissingRuntimePermissions());
-        mBtnGrantOverlay.setOnClickListener(v -> requestOverlayPermission());
+        findViewById(R.id.btn_privacy).setOnClickListener(v -> {
+            try (java.io.InputStream stream = getAssets().open("PRIVACY.md");
+                 java.util.Scanner reader = new java.util.Scanner(stream, "UTF-8").useDelimiter("\\A")) {
+                new AlertDialog.Builder(this).setTitle("Lapdroid privacy policy")
+                        .setMessage(reader.next().replace("# Lapdroid privacy policy", "").trim())
+                        .setPositiveButton("Close", null).show();
+            } catch (java.io.IOException ex) {
+                Toast.makeText(this, "Privacy policy unavailable", Toast.LENGTH_SHORT).show();
+            }
+        });
         mBtnGrantAccess.setOnClickListener(v -> checkAndPromptAccessibility());
 
         // Logs buttons
@@ -358,7 +386,7 @@ public class MainActivity extends Activity implements BluetoothBridgeService.Sta
             registerReceiver(mExitReceiver, filter, getPackageName() + ".INTERNAL", null);
         }
 
-        AppLogger.i("MainActivity", "Lapdroid Android v0.4.0 initialized");
+        AppLogger.i("MainActivity", "Lapdroid Android v0.4.1 initialized");
 
         // Initial permissions and service start
         if (!hasBluetoothPermissions()) {
@@ -389,9 +417,8 @@ public class MainActivity extends Activity implements BluetoothBridgeService.Sta
         if (mService != null) {
             mService.setServerMode(isServer);
         }
-        if (!isServer) {
-            refreshPairedDevices();
-        }
+        if (isServer) search.cancel();
+        else refreshPairedDevices();
         AppLogger.i("MainActivity", "Mode switched to: " + (isServer ? "Server (Listening)" : "Client (Connect)"));
     }
 
@@ -432,6 +459,12 @@ public class MainActivity extends Activity implements BluetoothBridgeService.Sta
                 mBtnActionExit.setVisibility(View.VISIBLE);
             }
         });
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        state.putInt("activeTab", mScrollSetupTab.getVisibility() == View.VISIBLE ? 1 :
+                mLayoutLogsTab.getVisibility() == View.VISIBLE ? 2 : 0);
+        super.onSaveInstanceState(state);
     }
 
     private void switchTab(int tabIndex) {
@@ -568,11 +601,11 @@ public class MainActivity extends Activity implements BluetoothBridgeService.Sta
             mService.allowPhone(false);
             return;
         }
-        if (!hasOverlayPermission() || InputAccessibilityService.getInstance() == null) {
+        if (InputAccessibilityService.getInstance() == null) {
             switchTab(1);
             mScrollSetupTab.post(() -> mScrollSetupTab.smoothScrollTo(0,
-                    findViewById(R.id.phone_permission_2).getTop()));
-            Toast.makeText(this, "Enable the pointer overlay and Accessibility, then return to Home.", Toast.LENGTH_LONG).show();
+                    findViewById(R.id.phone_permission_3).getTop()));
+            Toast.makeText(this, "Enable Accessibility for phone control, then return to Home.", Toast.LENGTH_LONG).show();
         } else if (mService == null || !mService.isConnected()) {
             Toast.makeText(this, "Connect your PC first.", Toast.LENGTH_SHORT).show();
         } else if (mService.pcSession() != null || mService.tabletAllowed()) {
@@ -581,7 +614,7 @@ public class MainActivity extends Activity implements BluetoothBridgeService.Sta
             BluetoothBridgeService service = mService;
             Object peer = service.connectionToken();
             new android.app.AlertDialog.Builder(this).setTitle("Allow control of this phone?")
-                    .setMessage(service.getConnectedDeviceName() + " can type, tap and navigate on this phone until you stop control or disconnect.")
+                    .setMessage(service.getConnectedDeviceName() + " can type, tap, navigate and trigger screenshots until you stop control or disconnect.\n\n" + getString(R.string.accessibility_disclosure))
                     .setNegativeButton("Cancel", null)
                     .setPositiveButton("Allow this connection", (d, w) -> {
                         if (peer != null && service.connectionToken() == peer) service.allowPhone(true);
@@ -594,6 +627,8 @@ public class MainActivity extends Activity implements BluetoothBridgeService.Sta
         boolean pc = mService != null && mService.pcSession() != null;
         boolean tablet = mService != null && mService.tabletAllowed();
         int[] ids = {R.id.btn_phone, R.id.btn_pc, R.id.btn_open_digitizer};
+        ((Button)findViewById(R.id.btn_pc)).setText(pc && tablet ?
+                "Combined   ·   Pen, mouse and keyboard" : "Control PC   ·   Keyboard and mouse");
         boolean[] active = {phone, pc, tablet};
         for (int i = 0; i < ids.length; i++) {
             Button b = findViewById(ids[i]);
@@ -602,21 +637,28 @@ public class MainActivity extends Activity implements BluetoothBridgeService.Sta
         }
         ((Button)findViewById(R.id.btn_phone)).setText(phone ? "Stop phone control" : "Control phone   ·   Allow Windows input");
         ((TextView)findViewById(R.id.tv_direction)).setText(phone ? "Choose Control phone in Windows. Press F12 to release input."
+                : pc && tablet ? "Open Combined to draw, type and point on one surface."
                 : pc ? "PC access granted. Tap Control PC to start typing."
                 : tablet ? "Tablet access granted. Tap Graphics tablet to draw."
                 : "Allow control on the receiving device. Access ends when you disconnect.");
         boolean paired = !mPairedDeviceList.isEmpty();
         ((TextView)findViewById(R.id.tv_bridge_subtext)).setText(mIsConnected ? "Step 3 of 3  ·  Choose a direction below."
                 : !hasBluetoothPermissions() ? "Step 1 of 3  ·  Allow Bluetooth to see paired devices."
-                : !paired ? "Step 1 of 3  ·  Turn on Bluetooth and pair with your PC."
                 : mIsServerMode ? "Step 2 of 3  ·  Select this phone in Windows and connect."
-                : "Step 2 of 3  ·  Choose Connect on Windows, then select your PC here.");
+                : paired ? "Choose your PC running Lapdroid and connect."
+                : search.message(filter.isChecked()));
+        boolean pending = mService != null && mService.connecting();
+        filter.setEnabled(!pending);
+        mBtnRefreshDevices.setEnabled(!pending);
+        mBtnRefreshDevices.setText(search.running() ? "Stop search" : "Refresh");
+        findViewById(R.id.btn_pc_id).setEnabled(!pending && hasBluetoothPermissions() && mBound);
+        mBtnConnectClient.setEnabled(mIsConnected || pending || paired);
         ((Button)findViewById(R.id.btn_pair)).setText(mIsConnected ? "Disconnect"
                 : hasBluetoothPermissions() ? "Pair a device" : "Allow nearby devices");
         mLayoutClientControls.setVisibility(mIsServerMode || mIsConnected ? View.GONE : View.VISIBLE);
         mBtnModeServer.setEnabled(!mIsConnected);
         mBtnModeClient.setEnabled(!mIsConnected);
-        for (int id : new int[]{R.id.phone_options, R.id.phone_permission_2,
+        for (int id : new int[]{R.id.phone_options,
                 R.id.phone_permission_3, R.id.phone_permission_4})
             findViewById(id).setVisibility(phoneSetup || phone ? View.VISIBLE : View.GONE);
     }
@@ -641,7 +683,7 @@ public class MainActivity extends Activity implements BluetoothBridgeService.Sta
             boolean isCurrent = currentIme != null && currentIme.contains(getPackageName());
 
             if (isCurrent) {
-                mTvImeStatus.setText("● Active: Pure Key Sending Mode (Bypasses Accessibility)");
+                mTvImeStatus.setText("● Active: Direct Input keyboard");
                 mTvImeStatus.setTextColor(getColor(R.color.m3_success));
             } else if (isEnabled) {
                 mTvImeStatus.setText("○ Enabled in Settings (Tap Button 2 to Select as Active Keyboard)");
@@ -655,52 +697,46 @@ public class MainActivity extends Activity implements BluetoothBridgeService.Sta
         }
     }
 
+    private android.widget.Switch filter;
+    private final PeerSearch search = new PeerSearch();
+    private boolean foreground, previouslyConnecting;
+
     private void refreshPairedDevices() {
-        if (!hasBluetoothPermissions()) {
-            AppLogger.w("MainActivity", "Cannot refresh devices: Bluetooth permission missing");
-            return;
-        }
-
-        BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
-        if (adapter == null || !adapter.isEnabled()) {
-            AppLogger.w("MainActivity", "Bluetooth adapter disabled or unavailable");
-            mDeviceAdapter.clear();
-            mPairedDeviceList.clear();
-            mDeviceAdapter.add("Bluetooth is turned off");
-            renderDirection();
-            mDeviceAdapter.notifyDataSetChanged();
-            return;
-        }
-
-        try {
-            Set<BluetoothDevice> paired = adapter.getBondedDevices();
-            mPairedDeviceList.clear();
-            mDeviceAdapter.clear();
-
-            if (paired != null && !paired.isEmpty()) {
-                for (BluetoothDevice dev : paired) {
-                    mPairedDeviceList.add(dev);
-                    String name = dev.getName();
-                    if (name == null || name.isEmpty()) name = "Unknown Device";
-                    mDeviceAdapter.add(name + " (" + dev.getAddress() + ")");
+        if (!foreground || mIsConnected || mIsServerMode || (mService != null && mService.connecting())) return;
+        search.cancel();
+        mPairedDeviceList.clear();
+        mDeviceAdapter.clear();
+        if (hasBluetoothPermissions()) {
+            mDeviceAdapter.add(filter.isChecked() ? "Looking for Lapdroid…" : "Reading paired devices…");
+            search.start(this, link.getString("last", ""), filter.isChecked(), new PeerSearch.Listener() {
+                public void result(BluetoothDevice device, String name) {
+                    if (mPairedDeviceList.isEmpty()) mDeviceAdapter.clear();
+                    mPairedDeviceList.add(device);
+                    mDeviceAdapter.add(name);
+                    renderDirection();
                 }
-            } else {
-                mDeviceAdapter.add("No paired Bluetooth devices found");
-            }
-            mDeviceAdapter.notifyDataSetChanged();
-            String last = link.getString("last", "");
-            for (int i=0; i<mPairedDeviceList.size(); ++i)
-                if (last.equals(mPairedDeviceList.get(i).getAddress())) mSpPairedDevices.setSelection(i);
-            renderDirection();
-            AppLogger.i("MainActivity", "Found " + mPairedDeviceList.size() + " paired Bluetooth device(s)");
-        } catch (SecurityException e) {
-            AppLogger.e("MainActivity", "SecurityException reading bonded devices", e);
+                public void finished() {
+                    if (mPairedDeviceList.isEmpty()) {
+                        mDeviceAdapter.clear();
+                        mDeviceAdapter.add(filter.isChecked() ? "No Lapdroid PC found" : "No paired devices");
+                    }
+                    renderDirection();
+                }
+            });
         }
+        renderDirection();
+    }
+
+    @Override protected void onPause() {
+        foreground = false;
+        search.cancel();
+        super.onPause();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        foreground = true;
         if (mIsExiting) return;
         updatePermissionStatuses();
         updateImeStatus();
@@ -742,21 +778,14 @@ public class MainActivity extends Activity implements BluetoothBridgeService.Sta
         mBtnGrantBt.setEnabled(!btOk);
         mBtnGrantBt.setText(btOk ? "Active" : "Grant");
         mBtnGrantBt.setBackgroundResource(btOk ? R.drawable.m3_btn_tonal : R.drawable.m3_btn_filled_primary);
-        mBtnGrantBt.setTextColor(btOk ? getColor(R.color.m3_on_secondary_container) : 0xFFFFFFFF);
-
-        boolean overlayOk = hasOverlayPermission();
-        mTvPermOverlay.setText(overlayOk ? "Permission Granted" : "Draws mouse cursor on screen");
-        mBtnGrantOverlay.setEnabled(!overlayOk);
-        mBtnGrantOverlay.setText(overlayOk ? "Active" : "Grant");
-        mBtnGrantOverlay.setBackgroundResource(overlayOk ? R.drawable.m3_btn_tonal : R.drawable.m3_btn_filled_primary);
-        mBtnGrantOverlay.setTextColor(overlayOk ? getColor(R.color.m3_on_secondary_container) : 0xFFFFFFFF);
+        mBtnGrantBt.setTextColor(btOk ? getColor(R.color.m3_on_secondary_container) : getColor(R.color.m3_on_primary));
 
         boolean accessOk = (InputAccessibilityService.getInstance() != null);
         mTvPermAccess.setText(accessOk ? "Service Active" : "Injects taps, clicks, and keystrokes");
-        mBtnGrantAccess.setEnabled(!accessOk);
-        mBtnGrantAccess.setText(accessOk ? "Active" : "Grant");
+        mBtnGrantAccess.setEnabled(true);
+        mBtnGrantAccess.setText(accessOk ? "Settings" : "Review");
         mBtnGrantAccess.setBackgroundResource(accessOk ? R.drawable.m3_btn_tonal : R.drawable.m3_btn_filled_primary);
-        mBtnGrantAccess.setTextColor(accessOk ? getColor(R.color.m3_on_secondary_container) : 0xFFFFFFFF);
+        mBtnGrantAccess.setTextColor(accessOk ? getColor(R.color.m3_on_secondary_container) : getColor(R.color.m3_on_primary));
     }
 
     private boolean hasBluetoothPermissions() {
@@ -789,35 +818,16 @@ public class MainActivity extends Activity implements BluetoothBridgeService.Sta
         }
     }
 
-    private boolean hasOverlayPermission() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            return Settings.canDrawOverlays(this);
-        }
-        return true;
-    }
-
-    private void requestOverlayPermission() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            if (!Settings.canDrawOverlays(this)) {
-                Intent intent = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:" + getPackageName()));
-                startActivityForResult(intent, REQUEST_OVERLAY_PERM);
-            } else {
-                Toast.makeText(this, "Overlay permission already granted", Toast.LENGTH_SHORT).show();
-            }
-        }
-    }
-
     private void checkAndPromptAccessibility() {
         if (InputAccessibilityService.getInstance() == null) {
             new AlertDialog.Builder(this)
-                    .setTitle("Accessibility Permission")
-                    .setMessage("Lapdroid requires Accessibility service to simulate touchpad clicks and keyboard input across apps.\n\nPlease enable 'Lapdroid' under Installed Apps.")
-                    .setPositiveButton("Enable in Settings", (d, w) -> openAccessibilitySettings())
-                    .setNegativeButton("Cancel", null)
+                    .setTitle("Use Accessibility for phone control?")
+                    .setMessage(R.string.accessibility_disclosure)
+                    .setPositiveButton("Agree and open settings", (d, w) -> openAccessibilitySettings())
+                    .setNegativeButton("No thanks", null)
                     .show();
         } else {
-            Toast.makeText(this, "Accessibility Service is already active", Toast.LENGTH_SHORT).show();
+            openAccessibilitySettings();
         }
     }
 
@@ -835,14 +845,6 @@ public class MainActivity extends Activity implements BluetoothBridgeService.Sta
                 Toast.makeText(this, "Bluetooth permissions are required for wireless connection", Toast.LENGTH_LONG).show();
                 showPermissionSettingsDialog();
             }
-        }
-    }
-
-    @Override
-    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == REQUEST_OVERLAY_PERM) {
-            updatePermissionStatuses();
         }
     }
 
@@ -874,12 +876,16 @@ public class MainActivity extends Activity implements BluetoothBridgeService.Sta
 
     @Override
     public void onStatusChanged(String status, boolean isConnected) {
+        boolean rescan = mIsConnected || previouslyConnecting;
+        previouslyConnecting = mService != null && mService.connecting();
         mIsConnected = isConnected;
+        if (isConnected) search.cancel();
+        else if (rescan) refreshPairedDevices();
         renderDirection();
-        mBtnConnectClient.setEnabled(true);
         boolean connecting = mService != null && mService.connecting();
         mSpPairedDevices.setEnabled(!connecting);
-        mBtnRefreshDevices.setEnabled(!connecting);
+        mBtnConnectClient.setTextColor(getColor((connecting || isConnected)
+                ? R.color.m3_on_error : R.color.m3_on_success));
         if (connecting) {
             mBtnConnectClient.setText("Cancel");
             mBtnConnectClient.setBackgroundResource(R.drawable.m3_btn_filled_error);

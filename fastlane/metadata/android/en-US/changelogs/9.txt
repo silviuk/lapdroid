@@ -1,0 +1,1 @@
+Control your PC with a keyboard, touchpad and pen together. Turn off Lapdroid only to select a paired device manually. Phone control now uses a session-specific pointer without a separate overlay permission. Review the Accessibility disclosure and read the privacy policy in Advanced.

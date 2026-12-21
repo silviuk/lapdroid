@@ -1,13 +1,16 @@
 #!/bin/bash
-set -e
+set -euo pipefail
 
 BASE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SDK_BUILD_TOOLS="${BUILD_TOOLS:-/opt/android-sdk/build-tools/android-13}"
-ANDROID_JAR="${ANDROID_JAR:-/opt/android-sdk/platforms/android-13/android.jar}"
+SDK_BUILD_TOOLS="${BUILD_TOOLS:-/opt/android-sdk/build-tools/36.0.0}"
+ANDROID_JAR="${ANDROID_JAR:-/opt/android-sdk/platforms/android-36/android.jar}"
 BIN_DIR="${BIN_DIR:-${BASE_DIR}/../bin}"
 BUILD_DIR="${BUILD_DIR:-${BASE_DIR}/build}"
 
 mkdir -p "${BIN_DIR}" "${BUILD_DIR}/gen" "${BUILD_DIR}/compiled_res" "${BUILD_DIR}/obj"
+
+mkdir -p "${BUILD_DIR}/assets"
+cp "${BASE_DIR}/../PRIVACY.md" "${BUILD_DIR}/assets/PRIVACY.md"
 
 echo "=== 1. Compiling Android Resources with AAPT2 ==="
 "${SDK_BUILD_TOOLS}/aapt2" compile --dir "${BASE_DIR}/app/src/main/res" -o "${BUILD_DIR}/compiled_res.zip"
@@ -17,9 +20,7 @@ echo "=== 2. Linking Resources and Generating R.java ==="
     -I "${ANDROID_JAR}" \
     --manifest "${BASE_DIR}/app/src/main/AndroidManifest.xml" \
     --min-sdk-version 26 \
-    --target-sdk-version 34 \
-    --version-code 5 \
-    --version-name "0.4.0" \
+    -A "${BUILD_DIR}/assets" \
     --java "${BUILD_DIR}/gen" \
     -o "${BUILD_DIR}/unaligned.apk" \
     "${BUILD_DIR}/compiled_res.zip"
@@ -44,6 +45,11 @@ cd "${BASE_DIR}"
 echo "=== 6. Aligning APK with zipalign ==="
 rm -f "${BIN_DIR}/Lapdroid-unsigned.apk" "${BIN_DIR}/Lapdroid.apk"
 "${SDK_BUILD_TOOLS}/zipalign" -v -p 4 "${BUILD_DIR}/unaligned.apk" "${BIN_DIR}/Lapdroid-unsigned.apk"
+
+if [[ "${UNSIGNED_ONLY:-0}" == 1 ]]; then
+    echo "Unsigned package for downstream signing: ${BIN_DIR}/Lapdroid-unsigned.apk"
+    exit 0
+fi
 
 echo "=== 7. Signing APK with apksigner (Formal Release Certificate) ==="
 KEYSTORE="${LAPDROID_KEYSTORE:-${BUILD_DIR}/lapdroid-release.keystore}"
@@ -81,9 +87,7 @@ mkdir -p "${AAB_DIR}/manifest" "${AAB_DIR}/dex" "${AAB_DIR}/res"
     -I "${ANDROID_JAR}" \
     --manifest "${BASE_DIR}/app/src/main/AndroidManifest.xml" \
     --min-sdk-version 26 \
-    --target-sdk-version 34 \
-    --version-code 5 \
-    --version-name "0.4.0" \
+    -A "${BUILD_DIR}/assets" \
     -o "${BUILD_DIR}/proto_res.apk" \
     "${BUILD_DIR}/compiled_res.zip"
 
@@ -94,16 +98,18 @@ cp "${BUILD_DIR}/proto_extracted/AndroidManifest.xml" "${AAB_DIR}/manifest/"
 [ -d "${BUILD_DIR}/proto_extracted/res" ] && cp -r "${BUILD_DIR}/proto_extracted/res" "${AAB_DIR}/"
 cp "${BUILD_DIR}/classes.dex" "${AAB_DIR}/dex/"
 
+cp -r "${BUILD_DIR}/proto_extracted/assets" "${AAB_DIR}/"
 (cd "${AAB_DIR}" && zip -q -r "${BUILD_DIR}/base.zip" .)
-
-if [ -f "/opt/bundletool/bundletool.jar" ]; then
-    java -jar /opt/bundletool/bundletool.jar build-bundle \
+BUNDLETOOL="${BUNDLETOOL:-/opt/bundletool/bundletool.jar}"
+if [ -f "$BUNDLETOOL" ]; then
+    java -jar "$BUNDLETOOL" build-bundle \
         --modules="${BUILD_DIR}/base.zip" \
-        --output="${BIN_DIR}/Lapdroid.aab"
+        --output="${BIN_DIR}/Lapdroid.aab" --overwrite
     jarsigner -keystore "${KEYSTORE}" \
         -storepass:env LAPDROID_STORE_PASS \
         -keypass:env LAPDROID_KEY_PASS \
         "${BIN_DIR}/Lapdroid.aab" lapdroidkey
+    java -jar "$BUNDLETOOL" validate --bundle="${BIN_DIR}/Lapdroid.aab"
     echo "=== SUCCESS! Lapdroid AAB generated: ${BIN_DIR}/Lapdroid.aab ==="
     ls -lh "${BIN_DIR}/Lapdroid.aab"
 fi

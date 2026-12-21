@@ -30,7 +30,7 @@ final class BluetoothBridgeService {
     boolean isConnected() { Link l = active; return l != null && l.connected; }
     String getConnectedDeviceName() { Link l = active; return l == null ? "" : l.name; }
     PcSession pcSession() { Link l = active; return l == null ? null : l.session; }
-    boolean tabletAllowed() { Link l = active; return l != null && l.tablet; }
+    boolean tabletAllowed() { Link l = active; return l != null && l.access.allows(InputAccess.TABLET); }
 
     private void update(String message) {
         status = message;
@@ -58,7 +58,7 @@ final class BluetoothBridgeService {
 
     boolean sendStylusEvent(byte action, byte flags, int x, int y, int pressure, int tx, int ty) {
         Link l = active;
-        return l != null && l.tablet && l.offer(createStylusPacket(action, flags, x, y, pressure, tx, ty));
+        return l != null && l.access.allows(InputAccess.TABLET) && l.offer(createStylusPacket(action, flags, x, y, pressure, tx, ty));
     }
 
     private final class Link implements Runnable {
@@ -68,7 +68,8 @@ final class BluetoothBridgeService {
         final ArrayBlockingQueue<byte[]> queue = new ArrayBlockingQueue<>(256);
         final Thread writer = new Thread(this::drain, "Remote output");
         volatile PcSession session;
-        volatile boolean connected, tablet, closed;
+        volatile boolean connected, closed;
+        final InputAccess access = new InputAccess();
 
         Link(BluetoothDevice pc, BatteryManager battery) throws IOException {
             this.battery = battery;
@@ -111,7 +112,7 @@ final class BluetoothBridgeService {
                 if (active != this) return;
                 connected = true;
                 writer.start();
-                announce("Choose Control PC or Graphics tablet in Windows.");
+                announce("Choose Control PC, Graphics tablet or Combined in Windows.");
                 DataInputStream input = new DataInputStream(socket.getInputStream());
                 byte[] data = new byte[255];
                 while (!closed) {
@@ -127,17 +128,16 @@ final class BluetoothBridgeService {
                         offer(packet(MSG_PONG, reply));
                     } else if (type == MSG_PC_ENABLED && count == 1) {
                         session = null;
-                        tablet = false;
+                        access.fromWindows(data[0]);
                         queue.clear();
-                        if (data[0] == 1) {
+                        if (access.allows(InputAccess.PC)) {
                             session = new PcSession() {
                                 public boolean send(byte[] bytes) {
                                     return session == this && offer(bytes);
                                 }
                             };
-                            announce("Keyboard and mouse ready");
-                        } else if (data[0] == 2) {
-                            tablet = true;
+                            announce(access.is(InputAccess.COMBINED) ? "Combined controls ready" : "Keyboard and mouse ready");
+                        } else if (access.is(InputAccess.TABLET)) {
                             announce("Graphics tablet ready");
                         } else announce("Control stopped. Choose a direction in Windows.");
                     }

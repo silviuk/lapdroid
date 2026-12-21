@@ -1,15 +1,14 @@
-Lapdroid turns your Windows laptop or PC keyboard, touchpad, and active stylus into a high-precision Bluetooth input controller for Android phones and tablets.
+Use your Android keyboard, touchpad and pen on a Windows PC, or control your phone with your PC’s keyboard and mouse. Pair both devices over Bluetooth and install the free Lapdroid companion on Windows. No account or Wi-Fi is required.
 
-NO WI-FI OR NETWORK REQUIRED:
-Operates 100% offline over direct Bluetooth RFCOMM. Your keystrokes and pointer actions never touch the internet or local Wi-Fi network.
+Control your PC
+• Type with your usual Android keyboard and use shortcut keys.
+• Move the pointer, scroll and click from the touchpad.
+• Draw with a compatible pressure-sensitive pen. Combined mode keeps the keyboard and touchpad available while you draw.
+• Choose which inputs Windows accepts. Stop control or disconnect to revoke access.
 
-KEY FEATURES:
-• Full Keyboard Forwarding: Complete coverage for letters, numbers, F1-F12, numpad, navigation keys, and international layouts.
-• Modifier Synchronization: Synchronized Shift, Ctrl, Alt, AltGr, and CapsLock states.
-• Desktop Shortcuts: Full support for standard shortcuts like Ctrl+A (Select All), Ctrl+C (Copy), Ctrl+V (Paste), Ctrl+X (Cut), Ctrl+Z (Undo), Ctrl+Y (Redo), and word jumping/deletion.
-• Shift Text Selection: Seamlessly highlight text with Shift+Arrows and Shift+Home/End.
-• Touchpad & Pointer Emulation: Smooth custom floating cursor overlay with left, right, and middle click emulation, multi-touch gestures, and natural scroll.
-• Stylus Digitizer: Direct absolute stylus coordinates and pressure forwarding for drawing and note-taking.
-• Configurable Controls: Smart Enter key actions, Tab focus navigation, and Super key mappings.
-• Optional Direct IME: Built-in Input Method Service for terminal emulators (Termux) and gaming.
-• Zero Internet Access: Does not request the android.permission.INTERNET permission.
+Control your phone
+This optional direction uses the Android AccessibilityService API. After you enable it and approve the connected PC, Lapdroid displays a pointer, applies gestures and navigation commands, and reads controls and text in the active app for focus and editing. This may include private messages. Screen content is processed locally and is not forwarded to the PC or publisher. Clipboard shortcuts use the phone’s clipboard. The PC can also request Android’s screenshot action.
+
+Stop phone control or disconnect to end a session. You can disable the service in Android Accessibility settings. Controlling Windows works without Accessibility or changing your keyboard.
+
+Requires Android 8 or later and the companion for Windows 10 version 2004 or later on x64. Pen capabilities vary by device. Get the Windows app at https://github.com/silviuk/lapdroid/releases.

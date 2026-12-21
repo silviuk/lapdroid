@@ -17,7 +17,9 @@ final class PcEditor extends EditText {
         setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         setImeOptions(EditorInfo.IME_ACTION_NONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI
                 | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
-        setHint("Tap to type on PC");
+        setTextColor(pc.getColor(R.color.m3_on_surface));
+        setHintTextColor(pc.getColor(R.color.m3_on_surface_variant));
+        setHint("Tap to type");
         setSaveEnabled(false);
         setImportantForAutofill(IMPORTANT_FOR_AUTOFILL_NO);
         setTextSize(16);

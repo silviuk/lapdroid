@@ -1,7 +1,6 @@
 package com.antigravity.btbridge;
 
 import android.Manifest;
-import android.app.Activity;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.content.Intent;
@@ -15,13 +14,16 @@ import java.util.ArrayList;
 import static android.view.View.*;
 import static android.view.ViewGroup.LayoutParams.*;
 
-public final class RemoteActivity extends Activity {
+public final class RemoteActivity extends ThemedActivity {
     private final BluetoothBridgeService link = BluetoothBridgeService.getInstance();
     private final Runnable render = this::refresh;
     private final ArrayList<BluetoothDevice> paired = new ArrayList<>();
     private TextView status;
     private Spinner devices;
-    private Button connect, controls, tablet, pair;
+    private Switch filter;
+    private Button connect, controls, tablet, pair, scan, direct;
+    private final PeerSearch search = new PeerSearch();
+    private boolean wasBusy;
     private LinearLayout root;
 
     private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
@@ -42,7 +44,7 @@ public final class RemoteActivity extends Activity {
         b.setAllCaps(false);
         b.setBackgroundResource(R.drawable.m3_btn_tonal);
         b.setTextColor(getColor(R.color.m3_on_secondary_container));
-        b.setOnClickListener(v -> action.run());
+        if (action != null) b.setOnClickListener(v -> action.run());
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
         p.topMargin = dp(10);
         b.setMinHeight(dp(52));
@@ -60,16 +62,28 @@ public final class RemoteActivity extends Activity {
         setContentView(scroll);
         label("Lapdroid Remote", 28);
         status = label("", 16);
+        filter = new Switch(this);
+        filter.setText("Lapdroid only");
+        filter.setTextColor(getColor(R.color.m3_on_surface));
+        filter.setChecked(getPreferences(MODE_PRIVATE).getBoolean("lapdroidOnly", true));
+        filter.setOnCheckedChangeListener((button, checked) -> {
+            getPreferences(MODE_PRIVATE).edit().putBoolean("lapdroidOnly", checked).apply();
+            populate();
+        });
+        root.addView(filter, MATCH_PARENT, dp(52));
         devices = new Spinner(this);
         root.addView(devices, MATCH_PARENT, dp(56));
         connect = button("Connect", this::connect);
         connect.setBackgroundResource(R.drawable.m3_btn_filled_primary);
         connect.setTextColor(getColor(R.color.m3_on_primary));
+        scan = button("Refresh", this::populate);
+        direct = button("Enter PC ID", () -> enterPcId(this::connectTo));
         pair = button("Bluetooth settings", () -> startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)));
         label("Control your PC", 20);
         controls = button("Keyboard and mouse", () -> startActivity(new Intent(this, PcActivity.class)));
         tablet = button("Graphics tablet", () -> startActivity(new Intent(this, DigitizerActivity.class)));
         label("Choose the matching direction in Windows to unlock a control. This edition only sends input to your PC.", 14);
+        bindTheme(button("Appearance", null));
     }
 
     private boolean permitted() {
@@ -85,44 +99,62 @@ public final class RemoteActivity extends Activity {
         }
         int index = devices.getSelectedItemPosition();
         if (index < 0 || index >= paired.size()) {
-            pair.performClick();
+            if (search.running()) { search.cancel(); refresh(); }
+            else populate();
             return;
         }
-        BluetoothDevice target = paired.get(index);
+        connectTo(paired.get(index));
+    }
+
+    private void connectTo(BluetoothDevice target) {
+        if (link.busy()) return;
         getPreferences(MODE_PRIVATE).edit().putString("last", target.getAddress()).apply();
+        search.cancel();
         link.connect(target, getSystemService(BatteryManager.class));
     }
 
     private void populate() {
+        search.cancel();
         paired.clear();
-        ArrayList<String> names = new ArrayList<>();
-        int index = 0;
-        BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
-        String last = getPreferences(MODE_PRIVATE).getString("last", "");
-        if (permitted() && adapter != null && adapter.isEnabled()) {
-            for (BluetoothDevice device : adapter.getBondedDevices()) {
-                if (last.equals(device.getAddress())) index = paired.size();
-                paired.add(device);
-                names.add(device.getName() + " · " + device.getAddress());
-            }
+        ArrayAdapter<String> names = new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item);
+        devices.setAdapter(names);
+        if (permitted() && !link.busy()) {
+            search.start(this, getPreferences(MODE_PRIVATE).getString("last", ""), filter.isChecked(), new PeerSearch.Listener() {
+                public void result(BluetoothDevice device, String name) {
+                    paired.add(device);
+                    names.add(name);
+                    refresh();
+                }
+                public void finished() { refresh(); }
+            });
         }
-        devices.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, names));
-        if (!paired.isEmpty()) devices.setSelection(index);
+        wasBusy = link.busy();
         refresh();
     }
 
     private void refresh() {
         boolean busy = link.busy();
+        if (wasBusy && !busy) { populate(); return; }
+        wasBusy = busy;
+        filter.setVisibility(!busy && permitted() ? VISIBLE : GONE);
+        scan.setVisibility(!busy && permitted() && !paired.isEmpty() ? VISIBLE : GONE);
+        scan.setEnabled(!search.running());
+        direct.setVisibility(!busy && permitted() ? VISIBLE : GONE);
         status.setText(busy ? link.status() : !permitted() ? "Allow Nearby devices to list paired PCs."
-                : paired.isEmpty() ? "Turn on Bluetooth and pair with your PC." : link.status());
+                : !paired.isEmpty() ? "Choose your PC running Lapdroid."
+                : search.message(filter.isChecked()));
         devices.setVisibility(!busy && !paired.isEmpty() ? VISIBLE : GONE);
         pair.setVisibility(busy ? GONE : VISIBLE);
         connect.setText(busy ? link.isConnected() ? "Disconnect" : "Cancel"
-                : !permitted() ? "Allow nearby devices" : paired.isEmpty() ? "Pair a PC" : "Connect to PC");
+                : !permitted() ? "Allow nearby devices" : paired.isEmpty() ? search.running() ? "Stop search" : "Refresh" : "Connect to PC");
+        boolean combined = link.pcSession() != null && link.tabletAllowed();
+        controls.setText(combined ? "Combined · Pen, mouse and keyboard" : "Keyboard and mouse");
         controls.setEnabled(link.pcSession() != null);
         tablet.setEnabled(link.tabletAllowed());
-        controls.setAlpha(controls.isEnabled() ? 1f : .45f);
-        tablet.setAlpha(tablet.isEnabled() ? 1f : .45f);
+        for (Button button : new Button[]{controls, tablet}) {
+            button.setBackgroundResource(button.isEnabled() ? R.drawable.m3_btn_tonal : R.drawable.m3_card_bg);
+            button.setTextColor(getColor(button.isEnabled() ? R.color.m3_on_secondary_container : R.color.m3_on_surface_variant));
+        }
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] names, int[] results) {
@@ -137,6 +169,7 @@ public final class RemoteActivity extends Activity {
     }
 
     @Override protected void onPause() {
+        search.cancel();
         link.removeObserver(render);
         super.onPause();
     }

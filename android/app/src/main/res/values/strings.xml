@@ -11,4 +11,5 @@
     <string name="notification_title">Lapdroid Active</string>
     <string name="notification_text">Bluetooth keyboard &amp; touchpad bridge running in background</string>
     <string name="ime_name">Lapdroid Direct Input Keyboard</string>
+    <string name="accessibility_disclosure">Lapdroid uses Android Accessibility to show the pointer and apply your approved PC’s taps, typing, shortcuts and navigation. It can read controls and text in the active app, including private messages, to focus items and edit text. Clipboard shortcuts use the Android clipboard.\n\nThis screen content is processed on your phone. Lapdroid does not send it to the PC or publisher. Stop phone control or disconnect to end access. You can disable the service in Android Settings.\n\nYou can control your PC and draw without enabling Accessibility.</string>
 </resources>

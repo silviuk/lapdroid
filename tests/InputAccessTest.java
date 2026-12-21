@@ -21,6 +21,16 @@ public class InputAccessTest {
         assert epoch != link.generation();
         link.fromWindows(NONE);
         assert link.confirmPhone(true);
+        assert link.fromWindows(COMBINED);
+        assert link.allows(PC) && link.allows(TABLET) && !link.is(PHONE);
+        assert !link.confirmPhone(true);
+        link.fromWindows(TABLET);
+        assert !link.allows(PC) && link.allows(TABLET);
+        link.fromWindows(PC);
+        assert link.allows(PC) && !link.allows(TABLET);
+        link.fromWindows(255);
+        assert !link.allows(PC) && !link.allows(TABLET);
+        assert link.confirmPhone(true);
         assert link.confirmPhone(false) && link.is(NONE);
         assert new InputAccess().is(NONE);
         System.out.println("Input permission transitions passed");

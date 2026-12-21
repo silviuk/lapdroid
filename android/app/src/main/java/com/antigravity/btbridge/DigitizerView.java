@@ -34,11 +34,16 @@ public class DigitizerView extends View {
     private boolean mIsContact = false;
     private int lastNormX, lastNormY;
 
-    void releaseContact() {
+    void sendPen(byte action, byte flags, int x, int y, int pressure, int tilt) {
         BluetoothBridgeService service = BluetoothBridgeService.getInstance();
-        if (mIsContact && service != null)
-            service.sendStylusEvent(Protocol.STYLUS_UP, (byte)0, lastNormX, lastNormY, 0, 0, 0);
-        mIsContact = false;
+        if (service != null) service.sendStylusEvent(action, flags, x, y, pressure, tilt, 0);
+    }
+
+    void releaseContact() {
+        if (mIsContact) sendPen(Protocol.STYLUS_UP, (byte)0, lastNormX, lastNormY, 0, 0);
+        mIsContact = mIsHover = false;
+        mLastX = mLastY = -1;
+        invalidate();
     }
     private boolean mIsHover = false;
     private boolean mIsBarrel = false;
@@ -61,35 +66,40 @@ public class DigitizerView extends View {
         init();
     }
 
+    private int penColor, eraserColor, hoverColor;
+
     private void init() {
-        setBackgroundColor(0xFF16161E); // Sleek Tokyo Night / Dark Slate
+        penColor = getContext().getColor(R.color.m3_primary);
+        eraserColor = getContext().getColor(R.color.m3_error);
+        hoverColor = getContext().getColor(R.color.m3_secondary);
+        setBackgroundColor(getContext().getColor(R.color.m3_surface_container_low));
 
         mBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        mBorderPaint.setColor(0xFF7AA2F7);
+        mBorderPaint.setColor(penColor);
         mBorderPaint.setStyle(Paint.Style.STROKE);
         mBorderPaint.setStrokeWidth(3f);
 
         mActiveAreaPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        mActiveAreaPaint.setColor(0xFF1A1B26);
+        mActiveAreaPaint.setColor(getContext().getColor(R.color.m3_surface_container));
         mActiveAreaPaint.setStyle(Paint.Style.FILL);
 
         mGridPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        mGridPaint.setColor(0xFF24283B);
+        mGridPaint.setColor(getContext().getColor(R.color.m3_outline_variant));
         mGridPaint.setStyle(Paint.Style.STROKE);
         mGridPaint.setStrokeWidth(1f);
         mGridPaint.setPathEffect(new DashPathEffect(new float[]{6f, 6f}, 0));
 
         mIndicatorPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        mIndicatorPaint.setColor(0xFF7AA2F7);
+        mIndicatorPaint.setColor(penColor);
         mIndicatorPaint.setStyle(Paint.Style.FILL);
 
         mCrosshairPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        mCrosshairPaint.setColor(0x887AA2F7);
+        mCrosshairPaint.setColor((penColor & 0x00FFFFFF) | 0x88000000);
         mCrosshairPaint.setStyle(Paint.Style.STROKE);
         mCrosshairPaint.setStrokeWidth(1.5f);
 
         mTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        mTextPaint.setColor(0xFF9ECE6A);
+        mTextPaint.setColor(getContext().getColor(R.color.m3_success));
         mTextPaint.setTextSize(32f);
     }
 
@@ -99,7 +109,7 @@ public class DigitizerView extends View {
 
     public void setLockAspectRatio(boolean lock) {
         this.mLockAspectRatio = lock;
-        requestLayout();
+        updateActiveRect(getWidth(), getHeight());
         invalidate();
     }
 
@@ -135,16 +145,20 @@ public class DigitizerView extends View {
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
-        int action = event.getActionMasked();
+        return penEvent(event, 0, event.getActionMasked());
+    }
+
+    // Mixed-tool streams can place the stylus at any pointer index.
+    final boolean penEvent(MotionEvent event, int index, int action) {
         int historySize = event.getHistorySize();
 
         if (action == MotionEvent.ACTION_MOVE) {
             // Send intermediate historical points to achieve ultra-smooth curves without packet saturation
             float prevX = -1, prevY = -1;
             for (int i = 0; i < historySize; i++) {
-                float histX = event.getHistoricalX(0, i);
-                float histY = event.getHistoricalY(0, i);
-                float histPressure = event.getHistoricalPressure(0, i);
+                float histX = event.getHistoricalX(index, i);
+                float histY = event.getHistoricalY(index, i);
+                float histPressure = event.getHistoricalPressure(index, i);
                 if (prevX >= 0) {
                     float dx = histX - prevX;
                     float dy = histY - prevY;
@@ -154,7 +168,7 @@ public class DigitizerView extends View {
                 }
                 prevX = histX;
                 prevY = histY;
-                dispatchMotion(Protocol.STYLUS_MOVE, histX, histY, histPressure, event, false);
+                dispatchMotion(Protocol.STYLUS_MOVE, histX, histY, histPressure, event, index, false);
             }
         }
 
@@ -162,19 +176,19 @@ public class DigitizerView extends View {
             case MotionEvent.ACTION_DOWN:
                 mIsContact = true;
                 mIsHover = false;
-                dispatchMotion(Protocol.STYLUS_DOWN, event.getX(), event.getY(), event.getPressure(), event, true);
+                dispatchMotion(Protocol.STYLUS_DOWN, event.getX(index), event.getY(index), event.getPressure(index), event, index, true);
                 break;
 
             case MotionEvent.ACTION_MOVE:
                 mIsContact = true;
                 mIsHover = false;
-                dispatchMotion(Protocol.STYLUS_MOVE, event.getX(), event.getY(), event.getPressure(), event, true);
+                dispatchMotion(Protocol.STYLUS_MOVE, event.getX(index), event.getY(index), event.getPressure(index), event, index, true);
                 break;
 
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
                 mIsContact = false;
-                dispatchMotion(Protocol.STYLUS_UP, event.getX(), event.getY(), 0f, event, true);
+                dispatchMotion(Protocol.STYLUS_UP, event.getX(index), event.getY(index), 0f, event, index, true);
                 break;
         }
 
@@ -184,6 +198,7 @@ public class DigitizerView extends View {
 
     @Override
     public boolean onGenericMotionEvent(MotionEvent event) {
+        int index = 0;
         int action = event.getActionMasked();
 
         switch (action) {
@@ -191,7 +206,7 @@ public class DigitizerView extends View {
             case MotionEvent.ACTION_HOVER_MOVE:
                 mIsHover = true;
                 mIsContact = false;
-                dispatchMotion(Protocol.STYLUS_HOVER, event.getX(), event.getY(), 0f, event, true);
+                dispatchMotion(Protocol.STYLUS_HOVER, event.getX(index), event.getY(index), 0f, event, index, true);
                 postInvalidateOnAnimation();
                 return true;
 
@@ -206,7 +221,7 @@ public class DigitizerView extends View {
         return super.onGenericMotionEvent(event);
     }
 
-    private void dispatchMotion(byte stylusAction, float x, float y, float rawPressure, MotionEvent event, boolean updateVisuals) {
+    private void dispatchMotion(byte stylusAction, float x, float y, float rawPressure, MotionEvent event, int index, boolean updateVisuals) {
         // Clamp coordinates within active drawing rectangle
         float clampedX = Math.max(mActiveRect.left, Math.min(x, mActiveRect.right));
         float clampedY = Math.max(mActiveRect.top, Math.min(y, mActiveRect.bottom));
@@ -238,11 +253,11 @@ public class DigitizerView extends View {
         }
 
         // Tilt angle
-        float tiltRad = event.getAxisValue(MotionEvent.AXIS_TILT);
+        float tiltRad = event.getAxisValue(MotionEvent.AXIS_TILT, index);
         int tiltDeg = (int) Math.toDegrees(tiltRad);
 
         // Tool type and button flags
-        int toolType = event.getToolType(0);
+        int toolType = event.getToolType(index);
         int buttonState = event.getButtonState();
 
         boolean isBarrel = (buttonState & MotionEvent.BUTTON_STYLUS_PRIMARY) != 0 ||
@@ -262,11 +277,7 @@ public class DigitizerView extends View {
 
         lastNormX = normX;
         lastNormY = normY;
-        // Send to remote Windows PC
-        BluetoothBridgeService service = BluetoothBridgeService.getInstance();
-        if (service != null && service.isConnected()) {
-            service.sendStylusEvent(stylusAction, flags, normX, normY, pressureInt, tiltDeg, 0);
-        }
+        sendPen(stylusAction, flags, normX, normY, pressureInt, tiltDeg);
 
         if (updateVisuals) {
             mLastX = x;
@@ -301,11 +312,11 @@ public class DigitizerView extends View {
             float radius = 10f;
             if (mIsContact) {
                 radius = 8f + (mLastPressure * 36f); // Scales dynamically with pressure
-                mIndicatorPaint.setColor(mIsEraser ? 0xFFF7768E : 0xFF7AA2F7);
+                mIndicatorPaint.setColor(mIsEraser ? eraserColor : penColor);
                 mIndicatorPaint.setAlpha(220);
                 canvas.drawCircle(mLastX, mLastY, radius, mIndicatorPaint);
             } else if (mIsHover) {
-                mIndicatorPaint.setColor(0xFFBB9AF7);
+                mIndicatorPaint.setColor(hoverColor);
                 mIndicatorPaint.setStyle(Paint.Style.STROKE);
                 mIndicatorPaint.setStrokeWidth(2.5f);
                 canvas.drawCircle(mLastX, mLastY, 14f, mIndicatorPaint);

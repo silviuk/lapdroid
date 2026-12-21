@@ -33,6 +33,10 @@ final class PcPad extends TextView {
         reset();
     }
 
+    void cancelGesture() {
+        if (active) reset();
+    }
+
     void reset() {
         removeCallbacks(hold);
         if (dragging) pc.commands.button(Protocol.BTN_LEFT, false);
@@ -48,28 +52,33 @@ final class PcPad extends TextView {
     }
 
     @Override public boolean onTouchEvent(MotionEvent e) {
-        int action = e.getActionMasked();
+        int count = e.getPointerCount();
+        return gesture(e.getActionMasked(), count, e.getX(),
+                count == 2 ? (e.getY(0) + e.getY(1)) / 2 : e.getY());
+    }
+
+    boolean gesture(int action, int count, float px, float py) {
         if (!active && action != MotionEvent.ACTION_DOWN) return true;
         switch (action) {
             case MotionEvent.ACTION_DOWN:
                 reset();
                 active = tap = true;
-                x = startX = e.getX();
-                y = startY = e.getY();
+                x = startX = px;
+                y = startY = py;
                 rx = ry = 0;
                 postDelayed(hold, ViewConfiguration.getLongPressTimeout());
                 break;
             case MotionEvent.ACTION_POINTER_DOWN:
                 reset();
-                if (e.getPointerCount() == 2) {
+                if (count == 2) {
                     active = scrolling = true;
-                    y = (e.getY(0) + e.getY(1)) / 2;
+                    y = py;
                     ry = 0;
                 }
                 break;
             case MotionEvent.ACTION_MOVE:
                 if (scrolling) {
-                    float next = (e.getY(0) + e.getY(1)) / 2;
+                    float next = py;
                     ry += (y - next) * (pc.option("reverse") ? -1 : 1)
                             * pc.speed("scroll") / pc.dp(32);
                     int ticks = (int)ry;
@@ -77,16 +86,16 @@ final class PcPad extends TextView {
                     pc.commands.pair(Protocol.MSG_MOUSE_WHEEL, ticks * 120, 0);
                     y = next;
                 } else {
-                    if (tap && Math.hypot(e.getX()-startX, e.getY()-startY) <= slop) break;
+                    if (tap && Math.hypot(px-startX, py-startY) <= slop) break;
                     tap = false;
                     float gain = pc.speed("pointer");
-                    rx += (e.getX()-x) * gain;
-                    ry += (e.getY()-y) * gain;
+                    rx += (px-x) * gain;
+                    ry += (py-y) * gain;
                     pc.commands.pair(Protocol.MSG_MOUSE_MOVE, (int)rx, (int)ry);
                     rx -= (int)rx;
                     ry -= (int)ry;
-                    x = e.getX();
-                    y = e.getY();
+                    x = px;
+                    y = py;
                 }
                 break;
             case MotionEvent.ACTION_UP:

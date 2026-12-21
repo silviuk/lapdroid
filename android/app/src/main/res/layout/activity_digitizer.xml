@@ -2,7 +2,7 @@
 <RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#16161E"
+    android:background="@color/m3_surface_container_low"
     android:keepScreenOn="true">
 
     <!-- Full-screen Digitizer Surface -->
@@ -17,7 +17,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_alignParentTop="true"
-        android:background="#DD1F2335"
+        android:background="@color/m3_surface_container"
         android:paddingStart="16dp"
         android:paddingEnd="16dp"
         android:paddingTop="10dp"
@@ -28,55 +28,50 @@
         <Button
             android:id="@+id/btn_digitizer_back"
             android:layout_width="wrap_content"
-            android:layout_height="36dp"
-            android:backgroundTint="#24283B"
+            android:layout_height="wrap_content"
+            android:minHeight="44dp"
+            android:backgroundTint="@color/m3_secondary_container"
             android:text="← Exit"
-            android:textColor="#FFFFFF"
+            android:textColor="@color/m3_on_secondary_container"
             android:textSize="12sp" />
 
-        <TextView
-            android:id="@+id/tv_digitizer_title"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:layout_marginStart="14dp"
-            android:text="Lapdroid Graphics Tablet"
-            android:textColor="#FFFFFF"
-            android:textSize="15sp"
-            android:textStyle="bold" />
+        <Space android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
 
         <Button
             android:id="@+id/btn_toggle_aspect"
             android:layout_width="wrap_content"
-            android:layout_height="36dp"
+            android:layout_height="wrap_content"
+            android:minHeight="44dp"
             android:layout_marginEnd="8dp"
-            android:backgroundTint="#24283B"
+            android:backgroundTint="@color/m3_secondary_container"
             android:text="16:9 PC Fit"
-            android:textColor="#7AA2F7"
+            android:textColor="@color/m3_on_secondary_container"
             android:textSize="11sp" />
 
-        <TextView
+    </LinearLayout>
+
+    <TextView
+            android:layout_below="@id/layout_top_bar"
+            android:layout_alignParentEnd="true"
             android:id="@+id/tv_connection_pill"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:background="#1A1B26"
+            android:background="@color/m3_surface"
             android:paddingStart="10dp"
             android:paddingEnd="10dp"
             android:paddingTop="4dp"
             android:paddingBottom="4dp"
             android:text="Connected"
-            android:textColor="#9ECE6A"
+            android:textColor="@color/m3_success"
             android:textSize="12sp"
             android:textStyle="bold" />
-    </LinearLayout>
-
     <!-- Bottom Telemetry HUD Overlay -->
     <LinearLayout
         android:id="@+id/layout_bottom_hud"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_alignParentBottom="true"
-        android:background="#B016161E"
+        android:background="@color/m3_surface_container"
         android:paddingStart="16dp"
         android:paddingEnd="16dp"
         android:paddingTop="6dp"
@@ -88,8 +83,8 @@
             android:id="@+id/tv_telemetry_hud"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Windows Ink PT_PEN Active • Pressure works in OneNote, Whiteboard, Krita, Photoshop"
-            android:textColor="#7A88CF"
+            android:text="Draw with your pen to see pressure and tilt."
+            android:textColor="@color/m3_on_surface_variant"
             android:textSize="12sp" />
     </LinearLayout>
 

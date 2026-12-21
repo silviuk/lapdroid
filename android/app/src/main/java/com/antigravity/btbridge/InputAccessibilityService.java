@@ -17,14 +17,13 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
-import android.view.accessibility.AccessibilityWindowInfo;
 import android.view.inputmethod.EditorInfo;
 
 import java.util.ArrayList;
 import java.util.List;
 
 public class InputAccessibilityService extends AccessibilityService {
-    private static InputAccessibilityService sInstance = null;
+    private static volatile InputAccessibilityService sInstance = null;
 
     // Fast typing buffer cache (eliminates IPC lag, dropped chars, and WhatsApp placeholder race conditions)
     private String mCachedText = null;
@@ -52,38 +51,60 @@ public class InputAccessibilityService extends AccessibilityService {
         AppLogger.i("Accessibility", "InputAccessibilityService connected and ready");
     }
 
-    @Override
-    public boolean onUnbind(android.content.Intent intent) {
+    // No event subscription at service startup. Each local approval gets
+    // a new identity so a delayed gesture cannot cross a session boundary.
+    private volatile Object session;
+    void setControlActive(boolean active) {
+        if (active == (session != null)) return;
+        session = active ? new Object() : null;
+        clearFocus();
+        mMainHandler.removeCallbacksAndMessages(null);
+        mAltTabActive = false;
+        mAltTabCount = 0;
+        android.accessibilityservice.AccessibilityServiceInfo info = getServiceInfo();
+        if (info != null) {
+            info.eventTypes = active ? AccessibilityEvent.TYPE_VIEW_FOCUSED
+                    | AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED : 0;
+            setServiceInfo(info);
+        }
+    }
+
+    private boolean approved(Object expected) {
+        BluetoothBridgeService bridge = BluetoothBridgeService.getInstance();
+        return expected != null && session == expected && bridge != null && bridge.phoneAllowed();
+    }
+
+    private void detach() {
+        if (sInstance != this) return;
+        BluetoothBridgeService bridge = BluetoothBridgeService.getInstance();
+        if (bridge != null && bridge.phoneAllowed()) bridge.allowPhone(false);
         sInstance = null;
-        AppLogger.w("Accessibility", "InputAccessibilityService unbound");
+        session = null;
+        mMainHandler.removeCallbacksAndMessages(null);
+        clearFocus();
+    }
+
+    @Override public boolean onUnbind(android.content.Intent intent) {
+        detach();
         return super.onUnbind(intent);
     }
 
-    @Override
-    public void onDestroy() {
-        sInstance = null;
-        if (mTabActiveNode != null) {
-            mTabActiveNode.recycle();
-            mTabActiveNode = null;
-        }
+    @Override public void onDestroy() {
+        detach();
         super.onDestroy();
     }
 
-    @Override
-    public void onAccessibilityEvent(AccessibilityEvent event) {
-        if (event == null) return;
-        int type = event.getEventType();
-        if (type == AccessibilityEvent.TYPE_VIEW_FOCUSED || type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            // Window or focus changed; invalidate typing cache
-            mCachedText = null;
-            mCachedCursor = -1;
-            mCachedNodeWindowId = -1;
-            mSelectionAnchor = -1;
-            mSelectionCaret = -1;
-            if (mTabActiveNode != null) {
-                mTabActiveNode.recycle();
-                mTabActiveNode = null;
-            }
+    @Override public void onAccessibilityEvent(AccessibilityEvent event) {
+        if (event != null && approved(session)) clearFocus();
+    }
+
+    private synchronized void clearFocus() {
+        mCachedText = null;
+        mCachedCursor = mCachedNodeWindowId = mCachedSelStart = mCachedSelEnd = -1;
+        mSelectionAnchor = mSelectionCaret = -1;
+        if (mTabActiveNode != null) {
+            mTabActiveNode.recycle();
+            mTabActiveNode = null;
         }
     }
 
@@ -102,6 +123,7 @@ public class InputAccessibilityService extends AccessibilityService {
         GestureDescription.Builder builder = new GestureDescription.Builder();
         builder.addStroke(stroke);
 
+        Object approval = session;
         boolean dispatched = dispatchGesture(builder.build(), new GestureResultCallback() {
             @Override
             public void onCompleted(GestureDescription gestureDescription) {
@@ -111,7 +133,7 @@ public class InputAccessibilityService extends AccessibilityService {
             @Override
             public void onCancelled(GestureDescription gestureDescription) {
                 AppLogger.w("Accessibility", "dispatchClick cancelled at (" + x + ", " + y + "), attempting node click fallback");
-                clickNodeAt(x, y);
+                if (approved(approval)) clickNodeAt(x, y);
             }
         }, null);
 
@@ -229,7 +251,6 @@ public class InputAccessibilityService extends AccessibilityService {
             if (am != null) {
                 am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, keyCode));
                 am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, keyCode));
-                AppLogger.d("Accessibility", "Dispatched media key: " + keyCode);
             }
         } catch (Exception e) {
             AppLogger.w("Accessibility", "Failed to dispatch media key: " + e.getMessage());
@@ -293,7 +314,8 @@ public class InputAccessibilityService extends AccessibilityService {
         injectTextOrKey(androidKeycode, unicodeChar, (byte) 0);
     }
 
-    public void injectTextOrKey(int androidKeycode, char unicodeChar, byte modifiers) {
+    public synchronized void injectTextOrKey(int androidKeycode, char unicodeChar, byte modifiers) {
+        if (!approved(session)) return;
         BridgeSettings settings = BridgeSettings.getInstance(this);
         boolean isCtrl  = (modifiers & Protocol.MOD_CTRL) != 0;
         boolean isShift = (modifiers & Protocol.MOD_SHIFT) != 0;
@@ -304,13 +326,12 @@ public class InputAccessibilityService extends AccessibilityService {
                 handleTabNavigation(isShift);
                 return;
             } else if (androidKeycode == 66 || androidKeycode == 62) { // Enter or Space activates
-                performClickSafe(mTabActiveNode);
+                boolean clicked = performClickSafe(mTabActiveNode);
                 android.graphics.Rect r = new android.graphics.Rect();
                 mTabActiveNode.getBoundsInScreen(r);
-                if (r.width() > 0 && r.height() > 0) {
+                if (!clicked && r.width() > 0 && r.height() > 0) {
                     dispatchClick(r.centerX(), r.centerY());
                 }
-                AppLogger.i("Accessibility", "Clicked tab-focused element with key " + androidKeycode);
                 mTabActiveNode.recycle();
                 mTabActiveNode = null;
                 return;
@@ -342,13 +363,10 @@ public class InputAccessibilityService extends AccessibilityService {
                 try {
                     if (androidKeycode == 66 || androidKeycode == 62) { // Enter or Space
                         nonEditable.performAction(AccessibilityNodeInfo.ACTION_CLICK);
-                        AppLogger.d("Accessibility", "Clicked focused clickable node with key " + androidKeycode);
                     }
                 } finally {
                     nonEditable.recycle();
                 }
-            } else {
-                AppLogger.d("Accessibility", "No focused node found for key: " + androidKeycode);
             }
             return;
         }
@@ -939,7 +957,8 @@ public class InputAccessibilityService extends AccessibilityService {
         }
     }
 
-    public void insertNewline() {
+    public synchronized void insertNewline() {
+        if (!approved(session)) return;
         AccessibilityNodeInfo focused = getFocusedInputNode();
         if (focused == null) return;
         try {
@@ -1125,25 +1144,9 @@ public class InputAccessibilityService extends AccessibilityService {
         if (root != null) {
             AccessibilityNodeInfo focused = findInTree(root);
             root.recycle();
+            if (focused != null && focused.isPassword()) { focused.recycle(); return null; }
             if (focused != null) return focused;
         }
-
-        // Fallback: check interactive windows
-        try {
-            List<AccessibilityWindowInfo> windows = getWindows();
-            if (windows != null) {
-                for (AccessibilityWindowInfo window : windows) {
-                    if (window.isFocused() || window.isActive()) {
-                        AccessibilityNodeInfo wRoot = window.getRoot();
-                        if (wRoot != null) {
-                            AccessibilityNodeInfo focused = findInTree(wRoot);
-                            wRoot.recycle();
-                            if (focused != null) return focused;
-                        }
-                    }
-                }
-            }
-        } catch (Exception ignored) {}
 
         return null;
     }
@@ -1183,25 +1186,7 @@ public class InputAccessibilityService extends AccessibilityService {
     public boolean triggerSendAction() {
         AppLogger.i("Accessibility", "Attempting to trigger Send action via accessibility tree");
         AccessibilityNodeInfo root = getRootInActiveWindow();
-        if (root == null) {
-            try {
-                List<AccessibilityWindowInfo> windows = getWindows();
-                if (windows != null) {
-                    for (AccessibilityWindowInfo w : windows) {
-                        if (w.isFocused() || w.isActive()) {
-                            AccessibilityNodeInfo wRoot = w.getRoot();
-                            if (wRoot != null) {
-                                boolean handled = triggerSendActionOnRoot(wRoot);
-                                wRoot.recycle();
-                                if (handled) return true;
-                            }
-                        }
-                    }
-                }
-            } catch (Exception ignored) {}
-            return false;
-        }
-
+        if (root == null) return false;
         try {
             return triggerSendActionOnRoot(root);
         } finally {
@@ -1234,7 +1219,7 @@ public class InputAccessibilityService extends AccessibilityService {
                             Rect r = new Rect();
                             node.getBoundsInScreen(r);
                             boolean clicked = performClickSafe(node);
-                            if (r.width() > 0 && r.height() > 0) {
+                            if (!clicked && r.width() > 0 && r.height() > 0) {
                                 dispatchClick(r.centerX(), r.centerY());
                                 clicked = true;
                             }
@@ -1257,7 +1242,7 @@ public class InputAccessibilityService extends AccessibilityService {
                 Rect r = new Rect();
                 sendNode.getBoundsInScreen(r);
                 boolean clicked = performClickSafe(sendNode);
-                if (r.width() > 0 && r.height() > 0) {
+                if (!clicked && r.width() > 0 && r.height() > 0) {
                     dispatchClick(r.centerX(), r.centerY());
                     clicked = true;
                 }
@@ -1270,48 +1255,8 @@ public class InputAccessibilityService extends AccessibilityService {
             }
         }
 
-        // 3. Spatial bottom-right lookup next to focused input box (messaging apps only)
-        CharSequence pkg = root.getPackageName();
-        String pkgStr = (pkg != null) ? pkg.toString().toLowerCase() : "";
-        boolean isChatApp = pkgStr.contains("whatsapp") || pkgStr.contains("telegram") ||
-                            pkgStr.contains("signal") || pkgStr.contains("thoughtcrime") ||
-                            pkgStr.contains("messaging") || pkgStr.contains("orca") ||
-                            pkgStr.contains("discord") || pkgStr.contains("slack") ||
-                            pkgStr.contains("viber") || pkgStr.contains("skype") ||
-                            pkgStr.contains("line") || pkgStr.contains("wechat") ||
-                            pkgStr.contains("chat");
-
-        if (isChatApp) {
-            AccessibilityNodeInfo focused = getFocusedInputNode();
-            if (focused != null) {
-                try {
-                    Rect inputRect = new Rect();
-                    focused.getBoundsInScreen(inputRect);
-                    int screenW = getResources().getDisplayMetrics().widthPixels;
-                    int screenH = getResources().getDisplayMetrics().heightPixels;
-
-                    // If input box is in the lower half of the screen
-                    if (inputRect.centerY() > screenH * 0.45f) {
-                        float clickX;
-                        if (screenW - inputRect.right > 40) {
-                            clickX = inputRect.right + (screenW - inputRect.right) / 2.0f;
-                        } else {
-                            clickX = screenW - 40f;
-                        }
-                        float clickY = inputRect.centerY();
-
-                        AppLogger.i("Accessibility", "Triggering Send via spatial tap at (" + clickX + ", " + clickY + ")");
-                        clickNodeAt(clickX, clickY);
-                        dispatchClick(clickX, clickY);
-                        return true;
-                    }
-                } finally {
-                    focused.recycle();
-                }
-            }
-        }
-
-        // 4. Fallback: IME action SEND on focused node
+        // Never guess a Send button's coordinates. Fall back to the editor action.
+        // Fallback: IME action SEND on focused node
         AccessibilityNodeInfo focused = getFocusedInputNode();
         if (focused != null) {
             try {
@@ -1388,24 +1333,9 @@ public class InputAccessibilityService extends AccessibilityService {
     }
 
     // ================= TAB FOCUS ELEMENT NAVIGATION =================
-    public void handleTabNavigation(boolean isShift) {
+    public synchronized void handleTabNavigation(boolean isShift) {
+        if (!approved(session)) return;
         AccessibilityNodeInfo root = getRootInActiveWindow();
-        if (root == null) {
-            try {
-                List<AccessibilityWindowInfo> windows = getWindows();
-                if (windows != null) {
-                    for (AccessibilityWindowInfo w : windows) {
-                        if (w.isFocused() || w.isActive()) {
-                            AccessibilityNodeInfo wr = w.getRoot();
-                            if (wr != null) {
-                                root = wr;
-                                break;
-                            }
-                        }
-                    }
-                }
-            } catch (Exception ignored) {}
-        }
         if (root == null) return;
 
         try {
@@ -1632,8 +1562,9 @@ public class InputAccessibilityService extends AccessibilityService {
 
         AppLogger.i("AltTab", "Alt released: count=" + count);
 
+        Object approval = session;
         mMainHandler.postDelayed(() -> {
-            commitRecentsSelection(count);
+            if (approved(approval)) commitRecentsSelection(count);
         }, 220);
     }
 
@@ -1651,39 +1582,17 @@ public class InputAccessibilityService extends AccessibilityService {
         float cx = screenW * 0.5f;
         float cy = screenH * 0.5f;
 
-        // 1. Check focused accessibility node in any window
-        try {
-            List<AccessibilityWindowInfo> windows = getWindows();
-            if (windows != null) {
-                for (AccessibilityWindowInfo w : windows) {
-                    AccessibilityNodeInfo root = w.getRoot();
-                    if (root != null) {
-                        try {
-                            AccessibilityNodeInfo focused = root.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY);
-                            if (focused != null) {
-                                try {
-                                    Rect r = new Rect();
-                                    focused.getBoundsInScreen(r);
-                                    boolean clicked = performClickSafe(focused);
-                                    if (r.width() > 0 && r.height() > 0) {
-                                        dispatchClick(r.centerX(), r.centerY());
-                                        clicked = true;
-                                    }
-                                    if (clicked) {
-                                        AppLogger.i("AltTab", "Committed app switch via focused node at " + r);
-                                        return;
-                                    }
-                                } finally {
-                                    focused.recycle();
-                                }
-                            }
-                        } finally {
-                            root.recycle();
-                        }
-                    }
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root != null) {
+            try {
+                AccessibilityNodeInfo focused = root.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY);
+                if (focused != null) {
+                    try {
+                        if (performClickSafe(focused)) return;
+                    } finally { focused.recycle(); }
                 }
-            }
-        } catch (Exception ignored) {}
+            } finally { root.recycle(); }
+        }
 
         // 2. Find closest task card to screen center
         List<AccessibilityNodeInfo> tasks = getRecentsTaskCards(screenW, screenH);
@@ -1702,8 +1611,7 @@ public class InputAccessibilityService extends AccessibilityService {
             if (best != null) {
                 Rect r = new Rect();
                 best.getBoundsInScreen(r);
-                performClickSafe(best);
-                dispatchClick(r.centerX(), r.centerY());
+                if (!performClickSafe(best)) dispatchClick(r.centerX(), r.centerY());
                 AppLogger.i("AltTab", "Committed app switch via closest task card at " + r);
                 for (AccessibilityNodeInfo t : tasks) t.recycle();
                 return;
@@ -1730,21 +1638,6 @@ public class InputAccessibilityService extends AccessibilityService {
         if (activeRoot != null) {
             findTaskCardsRecursive(activeRoot, tasks, screenW, screenH);
             activeRoot.recycle();
-        }
-
-        if (tasks.isEmpty()) {
-            try {
-                List<AccessibilityWindowInfo> windows = getWindows();
-                if (windows != null) {
-                    for (AccessibilityWindowInfo w : windows) {
-                        AccessibilityNodeInfo wr = w.getRoot();
-                        if (wr != null) {
-                            findTaskCardsRecursive(wr, tasks, screenW, screenH);
-                            wr.recycle();
-                        }
-                    }
-                }
-            } catch (Exception ignored) {}
         }
 
         if (tasks.size() > 1) {

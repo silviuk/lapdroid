@@ -1,20 +1,26 @@
 package com.antigravity.btbridge;
 
-import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.view.View;
+import android.view.MotionEvent;
 import android.view.Gravity;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.*;
 import static android.view.ViewGroup.LayoutParams.*;
 import static com.antigravity.btbridge.Protocol.*;
 
-public final class PcActivity extends Activity {
+public final class PcActivity extends ThemedActivity {
     private SharedPreferences prefs;
     private PcEditor editor;
     private PcPad pad;
+    private CombinedPad canvas;
+    private LinearLayout drawingBar;
+    private HorizontalScrollView floating;
+    private boolean combined;
+    private int held;
+    private final Button[] toolButtons = new Button[4];
     private TextView status;
     private LinearLayout controls;
     private final ToggleButton[] toggles = new ToggleButton[4];
@@ -22,9 +28,9 @@ public final class PcActivity extends Activity {
     private LinearLayout favorites, header;
     private boolean expanded;
     private Button padToggle;
-    private final String[] defaultNames = {"Copy", "Paste", "Undo", "Select all", "Switch app", "Desktop", "Start"};
-    private final int[] defaultKeys = {'C', 'V', 'Z', 'A', 9, 'D', 91};
-    private final int[] defaultMasks = {MOD_CTRL, MOD_CTRL, MOD_CTRL, MOD_CTRL, MOD_ALT, MOD_META, 0};
+    private final String[] defaultNames = {"Copy", "Paste", "Undo", "Select all", "Switch app", "Desktop", "Start", "Undo", "Redo"};
+    private final int[] defaultKeys = {'C', 'V', 'Z', 'A', 9, 'D', 91, 'Z', 'Y'};
+    private final int[] defaultMasks = {MOD_CTRL, MOD_CTRL, MOD_CTRL, MOD_CTRL, MOD_ALT, MOD_META, 0, MOD_CTRL, MOD_CTRL};
 
     void vibrateKey(View view) {
         if (option("haptics")) view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP);
@@ -36,7 +42,7 @@ public final class PcActivity extends Activity {
     });
 
     int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
-    boolean option(String key) { return prefs.getBoolean(key, key.equals("haptics") || key.equals("tap") || key.equals("drag")); }
+    boolean option(String key) { return prefs.getBoolean(key, key.equals("palm") || key.equals("haptics") || key.equals("tap") || key.equals("drag")); }
     float speed(String key) { return prefs.getInt(key, 4) / 4f; }
 
     private LinearLayout column() {
@@ -91,7 +97,20 @@ public final class PcActivity extends Activity {
         controls = column();
         root.addView(controls, new LinearLayout.LayoutParams(MATCH_PARENT, 0, 1));
         pad = new PcPad(this);
-        controls.addView(pad, new LinearLayout.LayoutParams(MATCH_PARENT, 0, 1));
+        FrameLayout surface = new FrameLayout(this);
+        controls.addView(surface, new LinearLayout.LayoutParams(MATCH_PARENT, 0, 1));
+        surface.addView(pad, MATCH_PARENT, MATCH_PARENT);
+        canvas = new CombinedPad(this, pad);
+        surface.addView(canvas, MATCH_PARENT, MATCH_PARENT);
+        floating = new HorizontalScrollView(this);
+        floating.setBackgroundResource(R.drawable.m3_card_bg);
+        drawingBar = new LinearLayout(this);
+        floating.addView(drawingBar);
+        surface.addView(floating, new FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT,
+                Gravity.CENTER_HORIZONTAL | Gravity.TOP));
+        surface.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> {
+            floating.setVisibility(combined && !option("hide_strip") && b-t >= dp(120) ? View.VISIBLE : View.GONE);
+        });
         LinearLayout mouse = new LinearLayout(this);
         controls.addView(mouse);
         button(mouse, "Left", () -> click(BTN_LEFT), true);
@@ -168,7 +187,8 @@ public final class PcActivity extends Activity {
             getWindow().getDecorView().setSystemUiVisibility(expanded ?
                     View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN
                     | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION : View.SYSTEM_UI_FLAG_VISIBLE);
-            pad.reset();
+            setHeld(0);
+            canvas.reset();
         }, true);
         editor = new PcEditor(this);
         input.addView(editor, new LinearLayout.LayoutParams(0, dp(48), 1));
@@ -182,15 +202,62 @@ public final class PcActivity extends Activity {
 
     private void renderFavorites() {
         favorites.removeAllViews();
+        drawingBar.removeAllViews();
         for (int i=0; i<defaultNames.length; i++) {
-            quick(favorites, favoriteName(i), prefs.getInt("vk"+i, defaultKeys[i]),
+            LinearLayout row = i < 7 ? favorites : drawingBar;
+            quick(row, favoriteName(i), prefs.getInt("vk"+i, defaultKeys[i]),
                     prefs.getInt("mask"+i, defaultMasks[i]));
             int slot = i;
-            favorites.getChildAt(i).setOnLongClickListener(v -> { editFavorite(slot); return true; });
+            row.getChildAt(row.getChildCount()-1).setOnLongClickListener(v -> { editFavorite(slot); return true; });
+        }
+        String[] names = {"Ctrl", "Alt", "Shift", "Space"};
+        int[] bits = {MOD_CTRL, MOD_ALT, MOD_SHIFT, 8};
+        for (int i = 0; i < bits.length; i++) {
+            int bit = bits[i];
+            Button tool = toolButtons[i] = button(drawingBar, names[i], () -> commands.chord(
+                    bit == 8 ? 32 : bit == MOD_SHIFT ? 16 : bit == MOD_CTRL ? 17 : 18, 0), false);
+            tool.setContentDescription("Hold " + names[i] + " while drawing");
+            tool.setOnTouchListener((v,e) -> {
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        vibrateKey(v);
+                        setHeld(held | bit);
+                        break;
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        setHeld(held & ~bit);
+                        break;
+                }
+                return true;
+            });
         }
     }
 
+    private void setHeld(int value) {
+        if (held == value) return;
+        held = value;
+        commands.holdTools(value);
+        int[] bits = {MOD_CTRL, MOD_ALT, MOD_SHIFT, 8};
+        for (int i = 0; i < bits.length; i++) {
+            boolean on = (value & bits[i]) != 0;
+            toolButtons[i].setBackgroundResource(on ? R.drawable.m3_btn_filled_primary : R.drawable.m3_btn_tonal);
+            toolButtons[i].setTextColor(getColor(on ? R.color.m3_on_primary : R.color.m3_on_secondary_container));
+        }
+    }
+
+    private void configureSurface() {
+        pad.setVisibility(combined ? View.GONE : View.VISIBLE);
+        canvas.setVisibility(combined ? View.VISIBLE : View.GONE);
+        canvas.setLockAspectRatio(!option("stretch"));
+        FrameLayout.LayoutParams p = (FrameLayout.LayoutParams)floating.getLayoutParams();
+        p.gravity = Gravity.CENTER_HORIZONTAL | (option("bottom_strip") ? Gravity.BOTTOM : Gravity.TOP);
+        floating.setLayoutParams(p);
+        floating.setVisibility(combined && !option("hide_strip") && canvas.getHeight() >= dp(120)
+                ? View.VISIBLE : View.GONE);
+    }
+
     private void editFavorite(int slot) {
+        setHeld(0);
         LinearLayout form = column();
         form.setPadding(dp(20),dp(8),dp(20),dp(8));
         String[] names = {"Shift", "Ctrl", "Alt", "Win"};
@@ -284,10 +351,15 @@ public final class PcActivity extends Activity {
             boolean linked = service != null && service.isConnected();
             BluetoothBridgeService.PcSession next = linked ? service.pcSession() : null;
             if (next != session) {
-                pad.reset();
+                setHeld(0);
+                canvas.reset();
                 clear();
                 editor.getText().clear();
                 session = next;
+                boolean usePen = next != null && service.tabletAllowed();
+                if (usePen && !combined && !expanded) padToggle.performClick();
+                combined = usePen;
+                configureSurface();
                 status.getParent().requestLayout();
                 if (session == null) {
                     status.setVisibility(View.VISIBLE);
@@ -295,7 +367,8 @@ public final class PcActivity extends Activity {
                 }
             }
             controls.setVisibility(session == null ? View.GONE : View.VISIBLE);
-            String message = session != null ? "Controlling " + service.getConnectedDeviceName()
+            String message = combined ? "Pen to draw  ·  Finger to point  ·  Hold a tool while drawing"
+                    : session != null ? "Controlling " + service.getConnectedDeviceName()
                     : linked ? "Choose Control PC in Windows."
                     : "Go back and connect to a PC first.";
             if (!message.contentEquals(status.getText())) status.setText(message);
@@ -315,7 +388,8 @@ public final class PcActivity extends Activity {
     @Override protected void onPause() {
         if (observed != null) observed.removeObserver(refresh);
         observed = null;
-        pad.reset();
+        setHeld(0);
+        canvas.reset();
         session = null;
         controls.setVisibility(View.GONE);
         status.setVisibility(View.VISIBLE);
@@ -324,12 +398,26 @@ public final class PcActivity extends Activity {
         super.onPause();
     }
 
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (!focused && canvas != null) {
+            setHeld(0);
+            canvas.reset();
+        }
+    }
+
     private void settings() {
         LinearLayout options = column();
         options.setPadding(dp(20), dp(8), dp(20), dp(8));
         TextView hint = new TextView(this);
         hint.setText("Hold a favorite to edit it. Swipe the key rows for more shortcuts. Tap modifiers together, then type a single key. Clear resets them.");
         options.addView(hint);
+        if (combined) {
+            check(options, "palm", "Ignore fingers on the pad near the pen");
+            check(options, "stretch", "Use the full pad instead of 16:9");
+            check(options, "bottom_strip", "Place drawing shortcuts at the bottom");
+            check(options, "hide_strip", "Hide drawing shortcuts");
+        }
         slider(options, "pointer", "Pointer speed");
         slider(options, "scroll", "Scroll speed");
         check(options, "haptics", "Haptic feedback");
@@ -341,7 +429,7 @@ public final class PcActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         scroll.addView(options);
         new AlertDialog.Builder(this).setTitle("PC controls").setView(scroll)
-                .setPositiveButton("Done", null).setOnDismissListener(d -> pad.reset()).show();
+                .setPositiveButton("Done", null).setOnDismissListener(d -> { canvas.reset(); configureSurface(); }).show();
     }
 
     private void check(LinearLayout parent, String key, String title) {
